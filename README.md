@@ -1,16 +1,53 @@
-# DSE-ICT-2025-2027-Syllabus
+# HKDSE ICT (2025–2027 Syllabus) Learning & SQL Studio (`remake/v2`)
 
-## Run locally
+A calm, school-deployable, single-process interactive learning platform tailored to the **CDC–HKEAA HKDSE ICT (2025–2027)** curriculum (`C-A`–`C-E` Compulsory Part and `E-2A`–`E-2C` Electives).
 
-Install dependencies with `npm install`, then configure the session and admin credentials in your shell:
+Engineered under [`docs/ENGINEERING_PRINCIPLES.md`](docs/ENGINEERING_PRINCIPLES.md).
 
-```sh
-export SESSION_SECRET="$(openssl rand -hex 32)"
-export ADMIN_USERNAME="admin"
-export ADMIN_PASSWORD="choose-a-strong-password"
-# Optional: use a persistent writable directory when deploying
-export DATABASE_DIR="/path/to/persistent/database"
+## Architecture Highlights
+
+- **Single-Process Runtime**: Node.js 24 LTS + TypeScript (`strict: true`) + Express serves both the REST API and compiled React + Vite academic studio.
+- **Persistent App Store (`/data/app.db`)**: Built-in `node:sqlite` in `WAL` mode (`PRAGMA foreign_keys = ON`, atomic transactions) storing classes, users, sessions, attempts, self-assessments, and content-sync audit logs.
+- **Isolated SQL Sandbox (`SqlSandboxRunner`)**: Runs student SQL inside a Node `worker_threads` worker against an ephemeral WebAssembly SQLite (`sql.js`) `:memory:` database seeded from `schema.sql` + `seed.sql` with `PRAGMA foreign_keys = ON`, hard 1,000 ms timeout (`worker.terminate()`), and row caps — structurally unable to touch `/data/app.db` or host files.
+- **Dual-Repository Content Adapter**:
+  - `CONTENT_SOURCE=local` (default): Boots offline from `./fixtures/golden-content` with zero tokens or network calls.
+  - `CONTENT_SOURCE=github`: Downloads tarballs from a private question-bank repository (`CONTENT_REPO`, `CONTENT_REF`, `CONTENT_GITHUB_TOKEN` with `Contents: Read-only`), validates JSON Schema + syllabus + live SQLite datasets in a staging directory, and atomically swaps into `/data/content/active` (retaining the prior valid cache on any failure).
+- **Four Native Practice Studios**:
+  - **SQL Lab**: Split-pane schema/sample-row inspector, syntax-highlighted editor (`Ctrl/Cmd + Enter`), live result table, structured diff diagnostics (column mismatch, row-count diff, ordering hints, `CREATE VIEW`/`verify_sql` grading).
+  - **MCQ Studio**: Clean A–D options with full explanations and per-option `distractor_notes`.
+  - **Trace Table Studio**: Side-by-side pseudocode + interactive dry-run grid with per-row/per-cell divergence highlighting.
+  - **Structured Self-Check**: Markdown answer composer + interactive `marking_scheme` checklist + `sample_answer` + `common_pitfalls`.
+
+## Quick Start (Local Offline Development)
+
+```bash
+npm ci
+npm run build
 npm start
 ```
 
-The app runs at `http://localhost:3000`. SQLite databases default to the project root and are not tracked by Git. The server process needs read/write access to existing database files and read/write/execute access to their directory.
+Open `http://localhost:3000`. On first launch (when no users exist in `data/app.db`), the browser displays the **First-Run Administrator Setup** screen.
+
+## School Deployment (Docker Compose)
+
+1. Copy `.env.example` to `.env` and set a strong `SESSION_SECRET` (plus `CONTENT_SOURCE=github`, `CONTENT_REPO`, and a `Contents: Read-only` `CONTENT_GITHUB_TOKEN` to connect your private question bank).
+2. Launch with one command:
+
+```bash
+docker compose up -d
+```
+
+3. Verify readiness:
+
+```bash
+curl http://localhost:3000/health
+```
+
+## Testing & Quality Checks
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```

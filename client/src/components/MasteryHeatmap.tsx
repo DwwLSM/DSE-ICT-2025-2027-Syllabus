@@ -1,0 +1,137 @@
+import React, { useEffect, useState } from 'react';
+import { Award, CheckCircle2, Compass } from 'lucide-react';
+import type { MasteryOverviewResponse } from '../../../shared/types';
+import { api } from '../api/client';
+
+export interface MasteryHeatmapProps {
+  onSelectTopic: (topicCode: string) => void;
+}
+
+export const MasteryHeatmap: React.FC<MasteryHeatmapProps> = ({ onSelectTopic }) => {
+  const [data, setData] = useState<MasteryOverviewResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getMasteryOverview()
+      .then((res) => {
+        if (active) setData(res);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'Failed to load mastery data.');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (error) {
+    return <div className="banner banner-fail">{error}</div>;
+  }
+
+  if (!data) {
+    return <div className="card card-pad muted">Loading syllabus mastery overview…</div>;
+  }
+
+  const topicMap = new Map(data.topics.map((t) => [t.topicCode, t]));
+
+  return (
+    <div className="stack-md">
+      <div className="kpi-grid">
+        <div className="card kpi-card">
+          <div className="kpi-label">Verified Bank Coverage</div>
+          <div className="kpi-value">{data.summary.totalQuestions}</div>
+        </div>
+        <div className="card kpi-card">
+          <div className="kpi-label">Questions Attempted</div>
+          <div className="kpi-value">{data.summary.attemptedQuestions}</div>
+        </div>
+        <div className="card kpi-card">
+          <div className="kpi-label">Questions Mastered</div>
+          <div className="kpi-value" style={{ color: 'var(--pass)' }}>
+            {data.summary.masteredQuestions}
+          </div>
+        </div>
+        <div className="card kpi-card">
+          <div className="kpi-label">Overall Syllabus Mastery</div>
+          <div className="kpi-value">{data.summary.overallMasteryPercent}%</div>
+        </div>
+      </div>
+
+      {data.syllabus.parts.map((part) => (
+        <section key={part.code} className="card card-pad stack-md">
+          <div className="row-between">
+            <div>
+              <h2 className="section-heading" style={{ marginBottom: 2 }}>
+                {part.code}: {part.name}
+              </h2>
+              <p className="muted" style={{ margin: 0 }}>
+                {part.description}
+              </p>
+            </div>
+            <span className="chip chip-accent">{part.modules.length} modules</span>
+          </div>
+
+          {part.modules.map((mod) => (
+            <div key={mod.code} className="stack-sm">
+              <div className="row-gap">
+                <Compass size={15} />
+                <strong style={{ fontSize: 14.5 }}>
+                  {mod.code} — {mod.name}
+                </strong>
+              </div>
+              <div className="heatmap-grid">
+                {mod.topics.map((topic) => {
+                  const metric = topicMap.get(topic.code);
+                  const total = metric?.totalQuestions ?? 0;
+                  const mastered = metric?.masteredQuestions ?? 0;
+                  const pct = total > 0 ? Math.round((mastered / total) * 100) : 0;
+
+                  return (
+                    <button
+                      key={topic.code}
+                      type="button"
+                      className="heat-tile"
+                      onClick={() => onSelectTopic(topic.code)}
+                      title={`Practice ${topic.code}: ${topic.name}`}
+                    >
+                      <div className="row-between" style={{ marginBottom: 4 }}>
+                        <span className="q-id">{topic.code}</span>
+                        {total > 0 && pct === 100 ? (
+                          <span className="chip chip-pass">
+                            <CheckCircle2 size={11} /> 100%
+                          </span>
+                        ) : total > 0 ? (
+                          <span className="chip">
+                            <Award size={11} /> {mastered}/{total}
+                          </span>
+                        ) : (
+                          <span className="muted" style={{ fontSize: 11.5 }}>
+                            No items yet
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 4 }}>
+                        {topic.name}
+                      </div>
+                      <div className="muted" style={{ fontSize: 12 }}>
+                        {topic.summary}
+                      </div>
+                      <div className="heat-bar-track">
+                        <div
+                          className={`heat-bar-fill ${pct === 100 && total > 0 ? 'full' : ''}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+};

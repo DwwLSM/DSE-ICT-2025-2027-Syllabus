@@ -1,0 +1,29 @@
+module: E-2B
+questions:
+  - id: E2B-STRUCT-001
+    syllabus: E-2B.b
+    paper: P2B
+    type: short_structured
+    difficulty: dse_standard
+    status: verified
+    exam_languages: ["en"]
+    prompt: |
+      A school web portal uses a browser cookie to keep a student signed in after submitting a login form over HTTPS.
+
+      1. State **two** security attributes that should be set on the session cookie and briefly explain the protection each provides. *(4 marks)*
+    marks: 4
+    marking_scheme:
+      - point: "Set `HttpOnly` attribute."
+        marks: 1
+      - point: "Prevents client-side JavaScript (`document.cookie`) from reading the session cookie, mitigating XSS session hijacking."
+        marks: 1
+      - point: "Set `Secure` (or `SameSite=Lax`/`Strict`) attribute."
+        marks: 1
+      - point: "Ensures the cookie is only transmitted over encrypted HTTPS connections (or restricts cross-site requests to mitigate CSRF)."
+        marks: 1
+    sample_answer: |
+      1. **`HttpOnly`**: Prevents client-side scripts from accessing the cookie via `document.cookie`, reducing the risk of session theft during a cross-site scripting (XSS) attack.
+      2. **`Secure`** (or **`SameSite=Lax`**): Ensures the browser transmits the cookie only over encrypted HTTPS connections, preventing eavesdropping in transit (or prevents cross-site request forgery by restricting cross-origin cookie transmission).
+    common_pitfalls:
+      - "Writing 'encrypt the cookie' without naming the actual HTTP cookie attributes (`HttpOnly`, `Secure`, `SameSite`)."
+      - "Confusing `HttpOnly` (blocks JS access) with `Secure` (requires HTTPS)."

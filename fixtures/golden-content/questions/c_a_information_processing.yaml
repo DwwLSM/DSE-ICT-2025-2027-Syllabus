@@ -1,0 +1,26 @@
+module: C-A
+questions:
+  - id: CA-MCQ-001
+    syllabus: C-A.c
+    paper: P1A
+    type: mcq
+    difficulty: foundation
+    status: verified
+    exam_languages: ["en"]
+    prompt: |
+      An 8-bit **two's complement** signed integer is stored as `11101100`.
+      What is its decimal value?
+    options:
+      A: "-20"
+      B: "-108"
+      C: "-19"
+      D: "236"
+    answer: A
+    explanation: |
+      Because the most significant bit (MSB) is `1`, the value is negative.
+      Invert all bits (`00010011` = 19) and add 1 to obtain `00010100` = 20.
+      Therefore the signed value is **-20** (equivalently `-128 + 64 + 32 + 8 + 4 = -20`).
+    distractor_notes:
+      B: "Confuses sign-and-magnitude (`-(64+32+8+4) = -108`) with two's complement."
+      C: "Inverted the bits (one's complement = -19) without adding 1."
+      D: "Interpreted the 8-bit pattern as an unsigned integer."

@@ -1,0 +1,44 @@
+services:
+  ict-platform:
+    # For school deployments using prebuilt images, uncomment `image:` and comment out `build:`:
+    # image: ghcr.io/dwwlsm/dse-ict-2025-2027-syllabus:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hkdse-ict-platform
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATA_DIR: /data
+      SESSION_SECRET: ${SESSION_SECRET:-change-me-to-a-32-char-random-secret-before-production}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CONTENT_SOURCE: ${CONTENT_SOURCE:-local}
+      CONTENT_DIR: ${CONTENT_DIR:-/app/fixtures/golden-content}
+      CONTENT_REPO: ${CONTENT_REPO:-}
+      CONTENT_REF: ${CONTENT_REF:-main}
+      CONTENT_GITHUB_TOKEN: ${CONTENT_GITHUB_TOKEN:-}
+      SQL_TIMEOUT_MS: ${SQL_TIMEOUT_MS:-1000}
+      SQL_MAX_ROWS: ${SQL_MAX_ROWS:-500}
+    volumes:
+      - ict_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  ict_data:
