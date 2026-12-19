@@ -15,6 +15,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
+      APP_BASE_URL: ${APP_BASE_URL:-}
       DATA_DIR: /data
       SESSION_SECRET: ${SESSION_SECRET:-change-me-to-a-32-char-random-secret-before-production}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
@@ -25,6 +26,19 @@ services:
       CONTENT_GITHUB_TOKEN: ${CONTENT_GITHUB_TOKEN:-}
       SQL_TIMEOUT_MS: ${SQL_TIMEOUT_MS:-1000}
       SQL_MAX_ROWS: ${SQL_MAX_ROWS:-500}
+      AUTH_GOOGLE_ENABLED: ${AUTH_GOOGLE_ENABLED:-true}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-}
+      ADS_ENABLED: ${ADS_ENABLED:-true}
+      AD_PROVIDER: ${AD_PROVIDER:-placeholder}
+      ADSENSE_CLIENT_ID: ${ADSENSE_CLIENT_ID:-}
+      ADSENSE_SLOT_LEFT: ${ADSENSE_SLOT_LEFT:-}
+      ADSENSE_SLOT_RIGHT: ${ADSENSE_SLOT_RIGHT:-}
+      AD_SPONSOR_LABEL: ${AD_SPONSOR_LABEL:-}
+      AD_SPONSOR_HEADLINE: ${AD_SPONSOR_HEADLINE:-}
+      AD_SPONSOR_URL: ${AD_SPONSOR_URL:-}
+      ADS_TXT_CONTENT: ${ADS_TXT_CONTENT:-}
     volumes:
       - ict_data:/data
     healthcheck:

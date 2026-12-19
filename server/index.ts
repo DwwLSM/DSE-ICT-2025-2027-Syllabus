@@ -14,7 +14,7 @@
  * - Keep business logic out of this file.
  */
 
-import { loadConfig } from './config.js';
+import { isGoogleAuthConfigured, loadConfig } from './config.js';
 import { createPlatformRuntime } from './app.js';
 
 async function main(): Promise<void> {
@@ -23,9 +23,14 @@ async function main(): Promise<void> {
 
   const server = runtime.app.listen(config.port, () => {
     const snap = runtime.contentManager.getSnapshot();
+    const googleStatus = !config.authGoogle.enabled
+      ? 'disabled'
+      : isGoogleAuthConfigured(config)
+        ? 'active'
+        : 'enabled-unconfigured (fallback to local auth)';
     console.log(
       `[HKDSE ICT Platform] Listening on http://0.0.0.0:${config.port} ` +
-        `(source=${snap.sourceType}, questions=${snap.questions.length}, db=${config.dbPath})`,
+        `(source=${snap.sourceType}, questions=${snap.questions.length}, googleAuth=${googleStatus}, ads=${config.ads.enabled ? config.ads.provider : 'off'}, db=${config.dbPath})`,
     );
   });
 

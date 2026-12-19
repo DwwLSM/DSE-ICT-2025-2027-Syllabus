@@ -21,6 +21,7 @@ import path from 'node:path';
 import express from 'express';
 import type { Express } from 'express';
 import type { AppConfig } from './config.js';
+import { buildPublicClientConfig, isGoogleAuthConfigured } from './config.js';
 import { ContentManager } from './content/contentManager.js';
 import { GitHubContentSource } from './content/githubSource.js';
 import { LocalContentSource } from './content/localSource.js';
@@ -102,15 +103,42 @@ export async function createPlatformRuntime(options: CreatePlatformOptions): Pro
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
+  const adsenseActive =
+    config.ads.enabled &&
+    config.ads.provider === 'adsense' &&
+    Boolean(config.ads.adsenseClientId);
+  const googleActive = isGoogleAuthConfigured(config);
+
+  const scriptSrc = adsenseActive
+    ? "'self' https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net"
+    : "'self'";
+  const imgSrc = ["'self'", 'data:'];
+  if (googleActive) imgSrc.push('https://lh3.googleusercontent.com');
+  if (adsenseActive) imgSrc.push('https://pagead2.googlesyndication.com', 'https://googleads.g.doubleclick.net');
+  const frameSrc = adsenseActive
+    ? "frame-src 'self' https://googleads.g.doubleclick.net https://tpc.googlesyndication.com;"
+    : "frame-src 'none';";
+  const connectSrc = adsenseActive
+    ? "'self' https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net"
+    : "'self'";
+
+  const cspHeader = [
+    "default-src 'self'",
+    `script-src ${scriptSrc}`,
+    "style-src 'self' 'unsafe-inline'",
+    `img-src ${imgSrc.join(' ')}`,
+    "font-src 'self' data:",
+    `connect-src ${connectSrc}`,
+    frameSrc.replace(/;$/, ''),
+    "frame-ancestors 'none'",
+  ].join('; ');
+
   // Baseline security headers
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader(
-      'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none';",
-    );
+    res.setHeader('Content-Security-Policy', cspHeader);
     next();
   });
 
@@ -118,7 +146,29 @@ export async function createPlatformRuntime(options: CreatePlatformOptions): Pro
   app.use(attachSessionMiddleware(store, config.sessionSecret));
 
   app.use('/', createHealthRouter(store, contentManager));
-  app.use('/api/auth', createAuthRouter(store, config));
+
+  // Public runtime client config (OAuth availability + decoupled ad-slot config)
+  app.get('/api/config/public', (_req, res) => {
+    res.json(buildPublicClientConfig(config));
+  });
+
+  // AdSense / ad-network domain verification file
+  app.get('/ads.txt', (_req, res) => {
+    if (config.ads.adsTxtContent) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.status(200).send(`${config.ads.adsTxtContent.trimEnd()}\n`);
+      return;
+    }
+    const diskAdsTxt = path.join(config.dataDir, 'ads.txt');
+    if (fs.existsSync(diskAdsTxt)) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.status(200).send(fs.readFileSync(diskAdsTxt, 'utf8'));
+      return;
+    }
+    res.status(404).type('text/plain').send('ads.txt is not configured on this instance.\n');
+  });
+
+  app.use('/api/auth', createAuthRouter(store, config, options.fetchImpl));
   app.use('/api/content', createContentRouter(contentManager, store, sandbox));
   app.use('/api/practice', createPracticeRouter(contentManager, store, sandbox, config));
   app.use('/api/analytics', createAnalyticsRouter(contentManager, store));

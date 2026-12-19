@@ -23,6 +23,8 @@ export type Difficulty = 'foundation' | 'dse_standard' | 'challenge';
 export type QuestionStatus = 'draft' | 'verified';
 export type McqOptionKey = 'A' | 'B' | 'C' | 'D';
 export type UserRole = 'student' | 'teacher' | 'admin';
+export type PlanTier = 'free' | 'supporter' | 'school_licensed';
+export type AdProviderType = 'placeholder' | 'adsense' | 'sponsor' | 'none';
 
 export interface SyllabusTopic {
   code: string;
@@ -275,12 +277,43 @@ export interface AuthUser {
   role: UserRole;
   classId: number | null;
   classCode: string | null;
+  email: string | null;
+  avatarUrl: string | null;
+  authProvider: 'local' | 'google';
+  planTier: PlanTier;
+  isAdFree: boolean;
+}
+
+export interface PublicAdSponsorConfig {
+  label: string;
+  headline: string;
+  url: string | null;
+}
+
+export interface PublicAdConfig {
+  enabled: boolean;
+  provider: AdProviderType;
+  adsenseClientId: string | null;
+  slots: {
+    left: string | null;
+    right: string | null;
+  };
+  sponsor: PublicAdSponsorConfig | null;
+}
+
+export interface PublicClientConfig {
+  auth: {
+    googleEnabled: boolean;
+    googleConfigured: boolean;
+  };
+  ads: PublicAdConfig;
 }
 
 export interface AuthStateResponse {
   needsBootstrap: boolean;
   user: AuthUser | null;
   csrfToken: string | null;
+  publicConfig: PublicClientConfig;
 }
 
 export interface ClassRecord {

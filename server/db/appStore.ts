@@ -27,10 +27,13 @@ import type {
   AuthUser,
   ClassRecord,
   ContentSyncAuditRecord,
+  PlanTier,
   QuestionType,
   TeacherStudentRow,
   UserRole,
 } from '../../shared/types.js';
+
+export const OAUTH_ONLY_PASSWORD_SENTINEL = '!oauth_only!';
 
 export interface StoredUserRow {
   id: number;
@@ -40,6 +43,11 @@ export interface StoredUserRow {
   role: UserRole;
   class_id: number | null;
   class_code: string | null;
+  google_sub: string | null;
+  email: string | null;
+  avatar_url: string | null;
+  plan_tier: PlanTier;
+  is_ad_free: number;
   created_at: string;
 }
 
@@ -163,6 +171,35 @@ export class AppStore {
         CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
         CREATE INDEX IF NOT EXISTS idx_sync_audit_created ON sync_audit(created_at DESC);
       `);
+
+      // Non-destructive column migrations for OAuth identity & ad-free entitlements
+      const existingCols = new Set(
+        (
+          this.db.prepare('PRAGMA table_info(users);').all() as Array<{ name: string }>
+        ).map((c) => c.name),
+      );
+      if (!existingCols.has('google_sub')) {
+        this.db.exec('ALTER TABLE users ADD COLUMN google_sub TEXT;');
+      }
+      if (!existingCols.has('email')) {
+        this.db.exec('ALTER TABLE users ADD COLUMN email TEXT;');
+      }
+      if (!existingCols.has('avatar_url')) {
+        this.db.exec('ALTER TABLE users ADD COLUMN avatar_url TEXT;');
+      }
+      if (!existingCols.has('plan_tier')) {
+        this.db.exec(
+          "ALTER TABLE users ADD COLUMN plan_tier TEXT NOT NULL DEFAULT 'free' CHECK (plan_tier IN ('free', 'supporter', 'school_licensed'));",
+        );
+      }
+      if (!existingCols.has('is_ad_free')) {
+        this.db.exec(
+          'ALTER TABLE users ADD COLUMN is_ad_free INTEGER NOT NULL DEFAULT 0 CHECK (is_ad_free IN (0, 1));',
+        );
+      }
+      this.db.exec(
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;',
+      );
     });
   }
 
@@ -272,62 +309,157 @@ export class AppStore {
     const row = this.db
       .prepare(
         `SELECT u.id, u.username, u.display_name, u.password_hash, u.role, u.class_id,
-                c.code AS class_code, u.created_at
+                c.code AS class_code, u.google_sub, u.email, u.avatar_url,
+                u.plan_tier, u.is_ad_free, u.created_at
          FROM users u
          LEFT JOIN classes c ON c.id = u.class_id
          WHERE u.username = ? COLLATE NOCASE`,
       )
       .get(username.trim()) as StoredUserRow | undefined;
-    return row ? { ...row, id: Number(row.id), class_id: row.class_id === null ? null : Number(row.class_id) } : null;
+    return row ? this.normalizeUserRow(row) : null;
   }
 
   public findUserById(id: number): StoredUserRow | null {
     const row = this.db
       .prepare(
         `SELECT u.id, u.username, u.display_name, u.password_hash, u.role, u.class_id,
-                c.code AS class_code, u.created_at
+                c.code AS class_code, u.google_sub, u.email, u.avatar_url,
+                u.plan_tier, u.is_ad_free, u.created_at
          FROM users u
          LEFT JOIN classes c ON c.id = u.class_id
          WHERE u.id = ?`,
       )
       .get(id) as StoredUserRow | undefined;
-    return row ? { ...row, id: Number(row.id), class_id: row.class_id === null ? null : Number(row.class_id) } : null;
+    return row ? this.normalizeUserRow(row) : null;
+  }
+
+  public findUserByGoogleSub(googleSub: string): StoredUserRow | null {
+    const row = this.db
+      .prepare(
+        `SELECT u.id, u.username, u.display_name, u.password_hash, u.role, u.class_id,
+                c.code AS class_code, u.google_sub, u.email, u.avatar_url,
+                u.plan_tier, u.is_ad_free, u.created_at
+         FROM users u
+         LEFT JOIN classes c ON c.id = u.class_id
+         WHERE u.google_sub = ?`,
+      )
+      .get(googleSub) as StoredUserRow | undefined;
+    return row ? this.normalizeUserRow(row) : null;
+  }
+
+  private normalizeUserRow(row: StoredUserRow): StoredUserRow {
+    return {
+      ...row,
+      id: Number(row.id),
+      class_id: row.class_id === null ? null : Number(row.class_id),
+      google_sub: row.google_sub ?? null,
+      email: row.email ?? null,
+      avatar_url: row.avatar_url ?? null,
+      plan_tier: (row.plan_tier ?? 'free') as PlanTier,
+      is_ad_free: Number(row.is_ad_free ?? 0),
+    };
+  }
+
+  public upsertGoogleUser(params: {
+    googleSub: string;
+    email: string | null;
+    displayName: string;
+    avatarUrl: string | null;
+  }): AuthUser {
+    return this.transaction(() => {
+      const existing = this.findUserByGoogleSub(params.googleSub);
+      if (existing) {
+        this.db
+          .prepare(
+            `UPDATE users
+             SET email = COALESCE(?, email),
+                 display_name = CASE WHEN length(trim(?)) >= 2 THEN ? ELSE display_name END,
+                 avatar_url = ?
+             WHERE id = ?`,
+          )
+          .run(params.email, params.displayName, params.displayName, params.avatarUrl, existing.id);
+        const refreshed = this.findUserById(existing.id);
+        if (!refreshed) throw new Error('Failed to reload Google user.');
+        return this.toAuthUser(refreshed);
+      }
+
+      // Derive clean unique local username from email prefix or google_sub
+      const emailPrefix = (params.email?.split('@')[0] ?? 'learner')
+        .replace(/[^A-Za-z0-9._-]/g, '')
+        .slice(0, 20);
+      const base = emailPrefix.length >= 3 ? emailPrefix : `g_${params.googleSub.slice(-8)}`;
+      let candidate = base;
+      let suffix = 1;
+      while (this.findUserByUsername(candidate)) {
+        candidate = `${base.slice(0, 24)}_${suffix}`;
+        suffix += 1;
+      }
+
+      const res = this.db
+        .prepare(
+          `INSERT INTO users (
+             username, display_name, password_hash, role, class_id,
+             google_sub, email, avatar_url, plan_tier, is_ad_free
+           ) VALUES (?, ?, ?, 'student', NULL, ?, ?, ?, 'free', 0)`,
+        )
+        .run(
+          candidate,
+          params.displayName.trim().slice(0, 64) || candidate,
+          OAUTH_ONLY_PASSWORD_SENTINEL,
+          params.googleSub,
+          params.email,
+          params.avatarUrl,
+        );
+
+      const created = this.findUserById(Number(res.lastInsertRowid));
+      if (!created) throw new Error('Failed to load newly created Google user.');
+      return this.toAuthUser(created);
+    });
   }
 
   public listUsers(): Array<AuthUser & { createdAt: string }> {
     const rows = this.db
       .prepare(
-        `SELECT u.id, u.username, u.display_name, u.role, u.class_id,
-                c.code AS class_code, u.created_at
+        `SELECT u.id, u.username, u.display_name, u.password_hash, u.role, u.class_id,
+                c.code AS class_code, u.google_sub, u.email, u.avatar_url,
+                u.plan_tier, u.is_ad_free, u.created_at
          FROM users u
          LEFT JOIN classes c ON c.id = u.class_id
          ORDER BY CASE u.role WHEN 'admin' THEN 1 WHEN 'teacher' THEN 2 ELSE 3 END, u.username ASC`,
       )
-      .all() as Array<{
-      id: number;
-      username: string;
-      display_name: string;
-      role: UserRole;
-      class_id: number | null;
-      class_code: string | null;
-      created_at: string;
-    }>;
+      .all() as unknown as StoredUserRow[];
 
     return rows.map((r) => ({
-      id: Number(r.id),
-      username: r.username,
-      displayName: r.display_name,
-      role: r.role,
-      classId: r.class_id === null ? null : Number(r.class_id),
-      classCode: r.class_code ?? null,
+      ...this.toAuthUser(this.normalizeUserRow(r)),
       createdAt: r.created_at,
     }));
   }
 
-  public updateUserRoleAndClass(userId: number, role: UserRole, classId: number | null): AuthUser | null {
-    this.db
-      .prepare('UPDATE users SET role = ?, class_id = ? WHERE id = ?')
-      .run(role, classId, userId);
+  public updateUserRoleAndClass(
+    userId: number,
+    role: UserRole,
+    classId: number | null,
+    entitlement?: { planTier?: PlanTier; isAdFree?: boolean },
+  ): AuthUser | null {
+    if (entitlement && (entitlement.planTier !== undefined || entitlement.isAdFree !== undefined)) {
+      const existing = this.findUserById(userId);
+      if (!existing) return null;
+      const nextPlan: PlanTier = entitlement.planTier ?? existing.plan_tier;
+      const nextAdFree =
+        entitlement.isAdFree !== undefined
+          ? entitlement.isAdFree
+          : nextPlan !== 'free'
+            ? true
+            : existing.is_ad_free === 1;
+
+      this.db
+        .prepare('UPDATE users SET role = ?, class_id = ?, plan_tier = ?, is_ad_free = ? WHERE id = ?')
+        .run(role, classId, nextPlan, nextAdFree ? 1 : 0, userId);
+    } else {
+      this.db
+        .prepare('UPDATE users SET role = ?, class_id = ? WHERE id = ?')
+        .run(role, classId, userId);
+    }
     const row = this.findUserById(userId);
     return row ? this.toAuthUser(row) : null;
   }
@@ -340,6 +472,11 @@ export class AppStore {
       role: row.role,
       classId: row.class_id,
       classCode: row.class_code,
+      email: row.email,
+      avatarUrl: row.avatar_url,
+      authProvider: row.google_sub ? 'google' : 'local',
+      planTier: row.plan_tier,
+      isAdFree: row.is_ad_free === 1 || row.plan_tier !== 'free',
     };
   }
 
@@ -354,28 +491,26 @@ export class AppStore {
     const row = this.db
       .prepare(
         `SELECT s.id AS sid, s.user_id, s.csrf_token, s.expires_at,
-                u.username, u.display_name, u.role, u.class_id, c.code AS class_code
+                u.username, u.display_name, u.password_hash, u.role, u.class_id,
+                c.code AS class_code, u.google_sub, u.email, u.avatar_url,
+                u.plan_tier, u.is_ad_free, u.created_at
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          LEFT JOIN classes c ON c.id = u.class_id
          WHERE s.id = ? AND s.expires_at > ?`,
       )
       .get(sessionId, nowIso) as
-      | {
+      | (StoredUserRow & {
           sid: string;
           user_id: number;
           csrf_token: string;
           expires_at: string;
-          username: string;
-          display_name: string;
-          role: UserRole;
-          class_id: number | null;
-          class_code: string | null;
-        }
+        })
       | undefined;
 
     if (!row) return null;
 
+    const normalized = this.normalizeUserRow({ ...row, id: Number(row.user_id) });
     return {
       session: {
         id: row.sid,
@@ -383,14 +518,7 @@ export class AppStore {
         csrf_token: row.csrf_token,
         expires_at: row.expires_at,
       },
-      user: {
-        id: Number(row.user_id),
-        username: row.username,
-        displayName: row.display_name,
-        role: row.role,
-        classId: row.class_id === null ? null : Number(row.class_id),
-        classCode: row.class_code ?? null,
-      },
+      user: this.toAuthUser(normalized),
     };
   }
 

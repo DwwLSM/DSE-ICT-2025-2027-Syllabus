@@ -17,6 +17,8 @@ Engineered under [`docs/ENGINEERING_PRINCIPLES.md`](docs/ENGINEERING_PRINCIPLES.
   - **MCQ Studio**: Clean A–D options with full explanations and per-option `distractor_notes`.
   - **Trace Table Studio**: Side-by-side pseudocode + interactive dry-run grid with per-row/per-cell divergence highlighting.
   - **Structured Self-Check**: Markdown answer composer + interactive `marking_scheme` checklist + `sample_answer` + `common_pitfalls`.
+- **Optional Google Sign-In (OAuth 2.0 / OIDC)**: Enabled by default (`AUTH_GOOGLE_ENABLED=true`) with PKCE + signed `state`/`nonce` protection, degrading gracefully to local auth when `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` are omitted or disabled.
+- **Decoupled Ad Slot Architecture**: Tasteful desktop side-rail slots (`>= 1480px`) driven by `ADS_ENABLED` and `AD_PROVIDER` (`placeholder | adsense | sponsor | none`), collapsing automatically on narrow viewports, suppressed cleanly for `is_ad_free` / `supporter` / `school_licensed` users, with built-in `/privacy` and `/ads.txt` support.
 
 ## Quick Start (Local Offline Development)
 

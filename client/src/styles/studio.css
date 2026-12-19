@@ -1042,6 +1042,192 @@ pre {
   flex-wrap: wrap;
 }
 
+/* Google Sign-In & Auth Extras */
+.google-btn {
+  width: 100%;
+  text-decoration: none;
+  justify-content: center;
+  padding: 10px 14px;
+  font-weight: 600;
+}
+
+.auth-divider {
+  position: relative;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-muted);
+  margin: 4px 0;
+}
+
+.auth-divider::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px solid var(--border);
+}
+
+.auth-divider span {
+  position: relative;
+  background: var(--surface);
+  padding: 0 10px;
+}
+
+.auth-footer {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+}
+
+.user-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  object-fit: cover;
+}
+
+/* Decoupled Desktop Side-Rail Ad Frame */
+.studio-shell-root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.studio-single-frame {
+  flex: 1;
+}
+
+.studio-rail-frame {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1260px) 176px;
+  justify-content: center;
+  align-items: start;
+  gap: 16px;
+  padding: 0 16px;
+}
+
+.studio-rail-frame > .studio-page {
+  width: 100%;
+  max-width: 1260px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.ad-rail {
+  padding-top: 20px;
+}
+
+.ad-rail-sticky {
+  position: sticky;
+  top: 76px;
+}
+
+.ad-rail-card {
+  width: 160px;
+  min-height: 540px;
+  margin: 0 auto;
+  padding: 14px 12px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  text-align: center;
+  opacity: 0.88;
+}
+
+.ad-eyebrow {
+  font-size: 10px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.ad-placeholder-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 4px;
+}
+
+.ad-placeholder-title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-secondary);
+}
+
+.ad-placeholder-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.ad-placeholder-note {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.ad-sponsor-headline {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.ad-subtle-link {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.ad-subtle-link:hover {
+  color: var(--ink);
+}
+
+.studio-footer {
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+/* Collapse desktop side-rails gracefully on narrower laptops, tablets & mobile */
+@media (max-width: 1479px) {
+  .studio-rail-frame {
+    display: block;
+    padding: 0;
+  }
+
+  .studio-rail-frame > .studio-page {
+    max-width: 1440px;
+    padding: 20px 24px 48px;
+  }
+
+  .ad-rail {
+    display: none;
+  }
+}
+
 /* Responsive Tablet & Mobile */
 @media (max-width: 1080px) {
   .practice-layout {

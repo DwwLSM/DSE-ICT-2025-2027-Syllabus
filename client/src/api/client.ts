@@ -8,6 +8,8 @@ import type {
   MasteryOverviewResponse,
   McqGradeResponse,
   McqOptionKey,
+  PlanTier,
+  PublicClientConfig,
   QuestionSummary,
   SqlGradeResponse,
   SqlRunResponse,
@@ -75,6 +77,8 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   getAuthState: () => requestJson<AuthStateResponse>('/api/auth/me'),
+
+  getPublicConfig: () => requestJson<PublicClientConfig>('/api/config/public'),
 
   getPublicClasses: () =>
     requestJson<{ classes: Array<{ id: number; code: string; name: string; academicYear: string }> }>(
@@ -221,7 +225,10 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  updateUserRoleAndClass: (userId: number, body: { role: UserRole; classId: number | null }) =>
+  updateUserRoleAndClass: (
+    userId: number,
+    body: { role: UserRole; classId: number | null; planTier?: PlanTier; isAdFree?: boolean },
+  ) =>
     requestJson<{ user: AuthUser }>(`/api/admin/users/${userId}`, {
       method: 'PATCH',
       body: JSON.stringify(body),

@@ -11,6 +11,7 @@ import type {
   AuthUser,
   ClassRecord,
   ContentStatusResponse,
+  PlanTier,
   UserRole,
 } from '../../../shared/types';
 import { api, ApiError } from '../api/client';
@@ -109,10 +110,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onContentSynced }) =
     userId: number,
     role: UserRole,
     classId: number | null,
+    planTier: PlanTier,
+    isAdFree: boolean,
   ): Promise<void> => {
     setAdminError(null);
     try {
-      await api.updateUserRoleAndClass(userId, { role, classId });
+      await api.updateUserRoleAndClass(userId, { role, classId, planTier, isAdFree });
       await refreshAll();
     } catch (err) {
       setAdminError(err instanceof Error ? err.message : 'Could not update user.');
@@ -322,23 +325,41 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onContentSynced }) =
               <tr>
                 <th>Username</th>
                 <th>Display Name</th>
+                <th>Provider</th>
                 <th>Role</th>
                 <th>Class</th>
+                <th>Plan / Ads</th>
               </tr>
             </thead>
             <tbody>
               {users.map((u) => (
                 <tr key={u.id}>
                   <td style={{ fontFamily: 'var(--font-mono)', fontSize: 13 }}>{u.username}</td>
-                  <td>{u.displayName}</td>
+                  <td>
+                    {u.displayName}
+                    {u.email && (
+                      <div className="muted" style={{ fontSize: 11.5 }}>
+                        {u.email}
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    <span className="chip">{u.authProvider}</span>
+                  </td>
                   <td>
                     <select
                       className="select"
-                      style={{ width: 130, padding: '5px 8px' }}
+                      style={{ width: 120, padding: '5px 8px' }}
                       aria-label={`Role for ${u.username}`}
                       value={u.role}
                       onChange={(e) =>
-                        void handleUserChange(u.id, e.target.value as UserRole, u.classId)
+                        void handleUserChange(
+                          u.id,
+                          e.target.value as UserRole,
+                          u.classId,
+                          u.planTier,
+                          u.isAdFree,
+                        )
                       }
                     >
                       <option value="student">student</option>
@@ -349,7 +370,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onContentSynced }) =
                   <td>
                     <select
                       className="select"
-                      style={{ width: 150, padding: '5px 8px' }}
+                      style={{ width: 140, padding: '5px 8px' }}
                       aria-label={`Class for ${u.username}`}
                       value={u.classId ?? ''}
                       onChange={(e) =>
@@ -357,6 +378,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onContentSynced }) =
                           u.id,
                           u.role,
                           e.target.value ? Number(e.target.value) : null,
+                          u.planTier,
+                          u.isAdFree,
                         )
                       }
                     >
@@ -366,6 +389,28 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onContentSynced }) =
                           {c.code} — {c.name}
                         </option>
                       ))}
+                    </select>
+                  </td>
+                  <td>
+                    <select
+                      className="select"
+                      style={{ width: 165, padding: '5px 8px' }}
+                      aria-label={`Plan for ${u.username}`}
+                      value={u.planTier}
+                      onChange={(e) => {
+                        const nextPlan = e.target.value as PlanTier;
+                        void handleUserChange(
+                          u.id,
+                          u.role,
+                          u.classId,
+                          nextPlan,
+                          nextPlan !== 'free',
+                        );
+                      }}
+                    >
+                      <option value="free">Free (Side-rail ads)</option>
+                      <option value="supporter">Supporter (Ad-Free)</option>
+                      <option value="school_licensed">School (Ad-Free)</option>
                     </select>
                   </td>
                 </tr>

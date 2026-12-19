@@ -163,6 +163,12 @@ export async function validateContentDirectory(options: ValidateContentOptions):
   const questionsDir = path.join(rootDir, 'questions');
   const questions: Question[] = [];
   const questionsById = new Map<string, Question>();
+  const pendingSqlChecks: Array<{
+    loc: string;
+    dataset: DatasetSqlFiles;
+    referenceSql: string;
+    verifySql?: string;
+  }> = [];
 
   if (!fs.existsSync(questionsDir) || !fs.statSync(questionsDir).isDirectory()) {
     errors.push('Missing required directory: questions/');
@@ -243,14 +249,12 @@ export async function validateContentDirectory(options: ValidateContentOptions):
           if (!ds) {
             errors.push(`${loc}: references unknown sql dataset "${q.dataset}".`);
           } else {
-            const sqlCheck = await options.sandbox.validateReferenceQuery(
-              ds,
-              q.grading.reference_sql,
-              q.grading.verify_sql,
-            );
-            if (!sqlCheck.ok) {
-              errors.push(`${loc}: SQLite validation failed — ${sqlCheck.error}`);
-            }
+            pendingSqlChecks.push({
+              loc,
+              dataset: ds,
+              referenceSql: q.grading.reference_sql,
+              verifySql: q.grading.verify_sql,
+            });
           }
         }
 
@@ -259,6 +263,29 @@ export async function validateContentDirectory(options: ValidateContentOptions):
       }
     }
   }
+
+  // Validate SQL lab reference queries with bounded concurrency (pool of 4 workers)
+  const CONCURRENCY = 4;
+  let nextIdx = 0;
+  const runWorker = async (): Promise<void> => {
+    while (nextIdx < pendingSqlChecks.length) {
+      const idx = nextIdx;
+      nextIdx += 1;
+      const job = pendingSqlChecks[idx];
+      if (!job) continue;
+      const sqlCheck = await options.sandbox.validateReferenceQuery(
+        job.dataset,
+        job.referenceSql,
+        job.verifySql,
+      );
+      if (!sqlCheck.ok) {
+        errors.push(`${job.loc}: SQLite validation failed — ${sqlCheck.error}`);
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(CONCURRENCY, pendingSqlChecks.length) }, () => runWorker()),
+  );
 
   if (errors.length > 0 || !syllabus) {
     return {

@@ -4,5 +4,5 @@
     "noEmit": true,
     "types": ["node", "vitest/globals"]
   },
-  "include": ["shared/**/*.ts", "server/**/*.ts", "tests/**/*.ts"]
+  "include": ["shared/**/*.ts", "server/**/*.ts", "tests/**/*.ts", "client/src/ads/visibility.ts"]
 }

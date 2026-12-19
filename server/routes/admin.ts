@@ -16,12 +16,13 @@
  */
 
 import { Router } from 'express';
-import type { UserRole } from '../../shared/types.js';
+import type { PlanTier, UserRole } from '../../shared/types.js';
 import type { ContentManager } from '../content/contentManager.js';
 import type { AppStore } from '../db/appStore.js';
 import { requireAuth, requireCsrf, requireRole } from '../security/middleware.js';
 
 const VALID_ROLES = new Set<UserRole>(['student', 'teacher', 'admin']);
+const VALID_PLANS = new Set<PlanTier>(['free', 'supporter', 'school_licensed']);
 
 export function createAdminRouter(contentManager: ContentManager, store: AppStore): Router {
   const router = Router();
@@ -98,9 +99,24 @@ export function createAdminRouter(contentManager: ContentManager, store: AppStor
       return;
     }
 
-    const { role, classId } = req.body as { role?: unknown; classId?: unknown };
+    const { role, classId, planTier, isAdFree } = req.body as {
+      role?: unknown;
+      classId?: unknown;
+      planTier?: unknown;
+      isAdFree?: unknown;
+    };
     if (typeof role !== 'string' || !VALID_ROLES.has(role as UserRole)) {
       res.status(400).json({ error: 'Role must be student, teacher, or admin.' });
+      return;
+    }
+
+    if (planTier !== undefined && (typeof planTier !== 'string' || !VALID_PLANS.has(planTier as PlanTier))) {
+      res.status(400).json({ error: 'planTier must be free, supporter, or school_licensed.' });
+      return;
+    }
+
+    if (isAdFree !== undefined && typeof isAdFree !== 'boolean') {
+      res.status(400).json({ error: 'isAdFree must be a boolean.' });
       return;
     }
 
@@ -129,7 +145,10 @@ export function createAdminRouter(contentManager: ContentManager, store: AppStor
       resolvedClassId = parsed;
     }
 
-    const updated = store.updateUserRoleAndClass(targetId, role as UserRole, resolvedClassId);
+    const updated = store.updateUserRoleAndClass(targetId, role as UserRole, resolvedClassId, {
+      planTier: planTier as PlanTier | undefined,
+      isAdFree: isAdFree as boolean | undefined,
+    });
     res.json({ user: updated });
   });
 
