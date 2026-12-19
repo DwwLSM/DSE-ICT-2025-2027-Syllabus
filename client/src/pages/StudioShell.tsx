@@ -69,8 +69,10 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [includeDrafts, setIncludeDrafts] = useState(false);
 
-  const isStaff = user.role === 'teacher' || user.role === 'admin';
-  const isAdmin = user.role === 'admin';
+  const { capabilities } = api;
+  const isStaff =
+    capabilities.supportsTeacherConsole && (user.role === 'teacher' || user.role === 'admin');
+  const isAdmin = capabilities.supportsAdminConsole && user.role === 'admin';
   const showSideRails = shouldRenderAdSlots(publicConfig?.ads, user);
 
   const loadSyllabus = useCallback(async () => {
@@ -208,19 +210,26 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         </nav>
 
         <div className="header-actions">
-          <div className="user-pill">
-            {user.avatarUrl && (
-              <img
-                src={user.avatarUrl}
-                alt=""
-                className="user-avatar"
-                referrerPolicy="no-referrer"
-              />
-            )}
-            <span>{user.displayName}</span>
-            <span className="role-badge">{user.role}</span>
-            {user.isAdFree && <span className="chip chip-pass">Ad-Free</span>}
-          </div>
+          {capabilities.supportsAuth ? (
+            <div className="user-pill">
+              {user.avatarUrl && (
+                <img
+                  src={user.avatarUrl}
+                  alt=""
+                  className="user-avatar"
+                  referrerPolicy="no-referrer"
+                />
+              )}
+              <span>{user.displayName}</span>
+              <span className="role-badge">{user.role}</span>
+              {user.isAdFree && <span className="chip chip-pass">Ad-Free</span>}
+            </div>
+          ) : (
+            <div className="user-pill" title="All practice runs locally in your browser">
+              <span>Local Study</span>
+              <span className="role-badge">WASM SQL</span>
+            </div>
+          )}
           <button
             type="button"
             className="icon-btn"
@@ -230,15 +239,17 @@ export const StudioShell: React.FC<StudioShellProps> = ({
           >
             {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
           </button>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onLogout}
-            title="Sign out"
-            aria-label="Sign out"
-          >
-            <LogOut size={16} />
-          </button>
+          {capabilities.supportsAuth && (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onLogout}
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <LogOut size={16} />
+            </button>
+          )}
         </div>
       </header>
 
@@ -464,7 +475,12 @@ export const StudioShell: React.FC<StudioShellProps> = ({
             </div>
           )}
 
-          {tab === 'mastery' && <MasteryHeatmap onSelectTopic={handleJumpToTopic} />}
+        {tab === 'mastery' && (
+          <MasteryHeatmap
+            onSelectTopic={handleJumpToTopic}
+            onProgressMutated={() => void loadQuestions()}
+          />
+        )}
 
           {tab === 'teacher' && isStaff && (
             <TeacherConsole includeDrafts={includeDrafts} onToggleDrafts={setIncludeDrafts} />

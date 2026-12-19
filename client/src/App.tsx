@@ -5,12 +5,44 @@ import { AuthPage } from './pages/AuthPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { StudioShell } from './pages/StudioShell';
 
+function getNormalizedBase(): string {
+  const raw =
+    (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.BASE_URL ?? '/';
+  if (raw === '/' || raw === '') return '';
+  return raw.endsWith('/') ? raw.slice(0, -1) : raw;
+}
+
+function getAppRelativePath(): string {
+  const base = getNormalizedBase();
+  const full = window.location.pathname;
+  if (base && full.startsWith(base)) {
+    const rest = full.slice(base.length);
+    return rest.startsWith('/') ? rest : `/${rest}`;
+  }
+  return full || '/';
+}
+
+function toBrowserUrl(appPath: string): string {
+  const base = getNormalizedBase();
+  const clean = appPath.startsWith('/') ? appPath : `/${appPath}`;
+  return `${base}${clean}` || '/';
+}
+
 export const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [needsBootstrap, setNeedsBootstrap] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [publicConfig, setPublicConfig] = useState<PublicClientConfig | null>(null);
-  const [pathname, setPathname] = useState<string>(() => window.location.pathname);
+  const [routePath, setRoutePath] = useState<string>(() => {
+    // Support GitHub Pages 404.html SPA redirect (?p=/privacy)
+    const params = new URLSearchParams(window.location.search);
+    const redirected = params.get('p');
+    if (redirected && redirected.startsWith('/')) {
+      window.history.replaceState({}, '', toBrowserUrl(redirected));
+      return redirected;
+    }
+    return getAppRelativePath();
+  });
   const [initialAuthError] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     const err = params.get('authError');
@@ -30,7 +62,7 @@ export const App: React.FC = () => {
   }, [theme]);
 
   useEffect(() => {
-    const onPopState = (): void => setPathname(window.location.pathname);
+    const onPopState = (): void => setRoutePath(getAppRelativePath());
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -51,10 +83,11 @@ export const App: React.FC = () => {
   }, []);
 
   const navigate = (nextPath: string): void => {
-    if (window.location.pathname !== nextPath) {
-      window.history.pushState({}, '', nextPath);
+    const targetUrl = toBrowserUrl(nextPath);
+    if (window.location.pathname !== targetUrl) {
+      window.history.pushState({}, '', targetUrl);
     }
-    setPathname(nextPath);
+    setRoutePath(nextPath);
   };
 
   const handleAuthenticated = (authedUser: AuthUser, csrfToken: string): void => {
@@ -64,6 +97,7 @@ export const App: React.FC = () => {
   };
 
   const handleLogout = async (): Promise<void> => {
+    if (!api.capabilities.supportsAuth) return;
     try {
       await api.logout();
     } catch {
@@ -81,11 +115,17 @@ export const App: React.FC = () => {
     );
   }
 
-  if (pathname === '/privacy') {
-    return <PrivacyPage publicConfig={publicConfig} onBack={() => navigate('/')} />;
+  if (routePath === '/privacy' || routePath === '/privacy/') {
+    return (
+      <PrivacyPage
+        publicConfig={publicConfig}
+        staticMode={api.capabilities.mode === 'static'}
+        onBack={() => navigate('/')}
+      />
+    );
   }
 
-  if (!user) {
+  if (!user && api.capabilities.supportsAuth) {
     return (
       <AuthPage
         needsBootstrap={needsBootstrap}
@@ -94,6 +134,14 @@ export const App: React.FC = () => {
         onAuthenticated={handleAuthenticated}
         onOpenPrivacy={() => navigate('/privacy')}
       />
+    );
+  }
+
+  if (!user) {
+    return (
+      <main className="auth-viewport">
+        <div className="muted">Initializing local study session…</div>
+      </main>
     );
   }
 

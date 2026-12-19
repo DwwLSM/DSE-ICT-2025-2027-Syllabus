@@ -4,10 +4,15 @@ import type { PublicClientConfig } from '../../../shared/types';
 
 export interface PrivacyPageProps {
   publicConfig: PublicClientConfig | null;
+  staticMode?: boolean;
   onBack: () => void;
 }
 
-export const PrivacyPage: React.FC<PrivacyPageProps> = ({ publicConfig, onBack }) => {
+export const PrivacyPage: React.FC<PrivacyPageProps> = ({
+  publicConfig,
+  staticMode = false,
+  onBack,
+}) => {
   const adsEnabled = Boolean(publicConfig?.ads.enabled && publicConfig?.ads.provider !== 'none');
   const googleEnabled = Boolean(publicConfig?.auth.googleEnabled && publicConfig?.auth.googleConfigured);
 
@@ -39,11 +44,23 @@ export const PrivacyPage: React.FC<PrivacyPageProps> = ({ publicConfig, onBack }
               </h2>
             </div>
             <p className="muted" style={{ color: 'var(--ink-secondary)', margin: 0 }}>
-              This platform stores your account profile, class membership, quiz attempts, SQL sandbox
-              submissions, trace-table scores, and self-assessment checklists in the deployment&apos;s
-              local SQLite database (<code>/data/app.db</code>) solely to track HKDSE syllabus mastery
-              and teacher progress reports. Student SQL queries execute in an ephemeral in-memory
-              WebAssembly sandbox and never alter your account records.
+              {staticMode ? (
+                <>
+                  This static edition runs entirely inside your browser with no backend server. Your
+                  practice attempts, solved status, and syllabus mastery progress are saved only in
+                  your browser&apos;s <code>localStorage</code>. All SQL Lab queries execute inside
+                  an ephemeral in-browser WebAssembly SQLite sandbox and never leave your device.
+                </>
+              ) : (
+                <>
+                  This platform stores your account profile, class membership, quiz attempts, SQL
+                  sandbox submissions, trace-table scores, and self-assessment checklists in the
+                  deployment&apos;s local SQLite database (<code>/data/app.db</code>) solely to
+                  track HKDSE syllabus mastery and teacher progress reports. Student SQL queries
+                  execute in an ephemeral in-memory WebAssembly sandbox and never alter your account
+                  records.
+                </>
+              )}
             </p>
           </section>
 

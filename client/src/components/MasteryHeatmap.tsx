@@ -1,30 +1,74 @@
-import React, { useEffect, useState } from 'react';
-import { Award, CheckCircle2, Compass } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Award, CheckCircle2, Compass, Download, RotateCcw, Upload } from 'lucide-react';
 import type { MasteryOverviewResponse } from '../../../shared/types';
 import { api } from '../api/client';
 
 export interface MasteryHeatmapProps {
   onSelectTopic: (topicCode: string) => void;
+  onProgressMutated?: () => void;
 }
 
-export const MasteryHeatmap: React.FC<MasteryHeatmapProps> = ({ onSelectTopic }) => {
+export const MasteryHeatmap: React.FC<MasteryHeatmapProps> = ({
+  onSelectTopic,
+  onProgressMutated,
+}) => {
   const [data, setData] = useState<MasteryOverviewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const loadMastery = useCallback(async () => {
+    try {
+      const res = await api.getMasteryOverview();
+      setData(res);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load mastery data.');
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    api
-      .getMasteryOverview()
-      .then((res) => {
-        if (active) setData(res);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Failed to load mastery data.');
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    void loadMastery();
+  }, [loadMastery]);
+
+  const handleExport = (): void => {
+    if (!api.exportLocalProgress) return;
+    const json = api.exportLocalProgress();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `hkdse-ict-progress-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setNotice('Exported local study progress backup.');
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !api.importLocalProgress) return;
+    try {
+      const text = await file.text();
+      const res = api.importLocalProgress(text);
+      setNotice(`Imported ${res.importedAttempts} attempt record(s) from backup.`);
+      await loadMastery();
+      onProgressMutated?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not import progress file.');
+    }
+  };
+
+  const handleReset = async (): Promise<void> => {
+    if (!api.resetLocalProgress) return;
+    if (!window.confirm('Clear all locally saved attempts and mastery progress in this browser?')) {
+      return;
+    }
+    api.resetLocalProgress();
+    setNotice('Local study progress has been reset.');
+    await loadMastery();
+    onProgressMutated?.();
+  };
 
   if (error) {
     return <div className="banner banner-fail">{error}</div>;
@@ -38,6 +82,42 @@ export const MasteryHeatmap: React.FC<MasteryHeatmapProps> = ({ onSelectTopic })
 
   return (
     <div className="stack-md">
+      {api.capabilities.supportsLocalProgressTools && (
+        <div className="card card-pad row-between">
+          <div>
+            <strong style={{ fontSize: 14 }}>Browser-Local Study Log</strong>
+            <p className="muted" style={{ margin: '2px 0 0', fontSize: 13 }}>
+              Your progress is saved privately in this browser&apos;s <code>localStorage</code>.
+              Export a JSON backup anytime to transfer devices.
+            </p>
+          </div>
+          <div className="row-gap">
+            <button type="button" className="btn btn-sm" onClick={handleExport}>
+              <Download size={14} /> Export JSON
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload size={14} /> Import JSON
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              style={{ display: 'none' }}
+              onChange={(e) => void handleImportFile(e)}
+            />
+            <button type="button" className="btn btn-sm" onClick={() => void handleReset()}>
+              <RotateCcw size={14} /> Reset
+            </button>
+          </div>
+        </div>
+      )}
+
+      {notice && <div className="banner banner-pass">{notice}</div>}
+
       <div className="kpi-grid">
         <div className="card kpi-card">
           <div className="kpi-label">Verified Bank Coverage</div>

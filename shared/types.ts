@@ -384,3 +384,36 @@ export interface ContentStatusResponse {
   lastDiagnostics: string[];
   history: ContentSyncAuditRecord[];
 }
+
+export interface PlatformCapabilities {
+  mode: 'fullstack' | 'static';
+  supportsAuth: boolean;
+  supportsTeacherConsole: boolean;
+  supportsAdminConsole: boolean;
+  supportsLocalProgressTools: boolean;
+}
+
+export interface StaticDatasetBundleEntry {
+  name: string;
+  schemaSql: string;
+  seedSql: string;
+}
+
+export interface StaticContentBundle {
+  generatedAt: string;
+  sourceLabel: string;
+  commitSha: string | null;
+  syllabus: SyllabusTree;
+  questions: Question[];
+  datasets: Record<string, StaticDatasetBundleEntry>;
+}
+
+export interface QuestionProgressSnapshot {
+  questionId: string;
+  syllabusCode: string;
+  attempts: number;
+  bestScore: number;
+  maxScore: number;
+  mastered: boolean;
+  lastAttemptAt: string;
+}

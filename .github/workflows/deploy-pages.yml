@@ -1,0 +1,86 @@
+name: Deploy Static Site to GitHub Pages
+
+on:
+  push:
+    branches: ["remake/v2", "main"]
+  workflow_dispatch:
+    inputs:
+      content_ref:
+        description: "Branch, tag, or commit SHA of DSE-ICT-Question-Bank to bundle"
+        required: false
+        default: "main"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout platform repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Compute base path
+        id: base
+        env:
+          PAGES_CNAME: ${{ vars.PAGES_CNAME }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          if [ -n "$PAGES_CNAME" ]; then
+            echo "path=/" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=/${REPO_NAME}/" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build static edition with private question bank
+        env:
+          CONTENT_REPO: ${{ vars.CONTENT_REPO || 'DwwLSM/DSE-ICT-Question-Bank' }}
+          CONTENT_REF: ${{ inputs.content_ref || vars.CONTENT_REF || 'main' }}
+          CONTENT_GITHUB_TOKEN: ${{ secrets.CONTENT_GITHUB_TOKEN }}
+          VITE_BASE_PATH: ${{ steps.base.outputs.path }}
+          VITE_ADS_ENABLED: ${{ vars.VITE_ADS_ENABLED || 'true' }}
+          VITE_AD_PROVIDER: ${{ vars.VITE_AD_PROVIDER || 'placeholder' }}
+          VITE_ADSENSE_CLIENT_ID: ${{ vars.VITE_ADSENSE_CLIENT_ID }}
+          VITE_ADSENSE_SLOT_LEFT: ${{ vars.VITE_ADSENSE_SLOT_LEFT }}
+          VITE_ADSENSE_SLOT_RIGHT: ${{ vars.VITE_ADSENSE_SLOT_RIGHT }}
+          VITE_AD_SPONSOR_LABEL: ${{ vars.VITE_AD_SPONSOR_LABEL }}
+          VITE_AD_SPONSOR_HEADLINE: ${{ vars.VITE_AD_SPONSOR_HEADLINE }}
+          VITE_AD_SPONSOR_URL: ${{ vars.VITE_AD_SPONSOR_URL }}
+          ADS_TXT_CONTENT: ${{ vars.ADS_TXT_CONTENT }}
+          PAGES_CNAME: ${{ vars.PAGES_CNAME }}
+        run: npm run build:static
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/static
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

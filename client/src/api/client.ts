@@ -9,6 +9,7 @@ import type {
   McqGradeResponse,
   McqOptionKey,
   PlanTier,
+  PlatformCapabilities,
   PublicClientConfig,
   QuestionSummary,
   SqlGradeResponse,
@@ -20,6 +21,8 @@ import type {
   TraceGradeResponse,
   UserRole,
 } from '../../../shared/types';
+import { StaticPlatformClient } from '../runtime/staticClient';
+import type { PlatformClient } from './platformClient';
 
 let currentCsrfToken: string | null = null;
 
@@ -75,7 +78,17 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   return parsed as T;
 }
 
-export const api = {
+const fullStackCapabilities: PlatformCapabilities = {
+  mode: 'fullstack',
+  supportsAuth: true,
+  supportsTeacherConsole: true,
+  supportsAdminConsole: true,
+  supportsLocalProgressTools: false,
+};
+
+const httpPlatformClient: PlatformClient = {
+  capabilities: fullStackCapabilities,
+
   getAuthState: () => requestJson<AuthStateResponse>('/api/auth/me'),
 
   getPublicConfig: () => requestJson<PublicClientConfig>('/api/config/public'),
@@ -234,3 +247,11 @@ export const api = {
       body: JSON.stringify(body),
     }),
 };
+
+const isStaticBuild =
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_STATIC_MODE ===
+  'true';
+
+export const api: PlatformClient = isStaticBuild
+  ? new StaticPlatformClient()
+  : httpPlatformClient;

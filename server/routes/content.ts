@@ -18,86 +18,12 @@
  */
 
 import { Router } from 'express';
-import type {
-  DatasetInspectorPayload,
-  LearnerQuestionDetail,
-  Question,
-  QuestionSummary,
-} from '../../shared/types.js';
+import { filterQuestionSummaries, toLearnerDetail } from '../../shared/contentHelpers.js';
+import type { DatasetInspectorPayload } from '../../shared/types.js';
 import type { ContentManager } from '../content/contentManager.js';
 import type { AppStore } from '../db/appStore.js';
 import type { SqlSandboxRunner } from '../sandbox/sqlSandboxRunner.js';
 import { requireAuth } from '../security/middleware.js';
-
-function stripMarkdownPreview(prompt: string): string {
-  const firstLine = prompt
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/[*_`#>]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return firstLine.length > 130 ? `${firstLine.slice(0, 127)}...` : firstLine;
-}
-
-function toLearnerDetail(q: Question): LearnerQuestionDetail {
-  switch (q.type) {
-    case 'mcq':
-      return {
-        id: q.id,
-        syllabus: q.syllabus,
-        paper: q.paper,
-        type: 'mcq',
-        difficulty: q.difficulty,
-        status: q.status,
-        exam_languages: q.exam_languages,
-        prompt: q.prompt,
-        options: q.options,
-      };
-    case 'sql_lab':
-      return {
-        id: q.id,
-        syllabus: q.syllabus,
-        paper: q.paper,
-        type: 'sql_lab',
-        difficulty: q.difficulty,
-        status: q.status,
-        exam_languages: q.exam_languages,
-        prompt: q.prompt,
-        dataset: q.dataset,
-        hints: q.hints,
-        grading: {
-          order_matters: q.grading.order_matters,
-          check_column_names: q.grading.check_column_names,
-          has_verify_sql: Boolean(q.grading.verify_sql && q.grading.verify_sql.trim() !== ''),
-        },
-      };
-    case 'trace_table':
-      return {
-        id: q.id,
-        syllabus: q.syllabus,
-        paper: q.paper,
-        type: 'trace_table',
-        difficulty: q.difficulty,
-        status: q.status,
-        exam_languages: q.exam_languages,
-        prompt: q.prompt,
-        code: q.code,
-        columns: q.columns,
-        expected_row_count: q.expected_rows.length,
-      };
-    case 'short_structured':
-      return {
-        id: q.id,
-        syllabus: q.syllabus,
-        paper: q.paper,
-        type: 'short_structured',
-        difficulty: q.difficulty,
-        status: q.status,
-        exam_languages: q.exam_languages,
-        prompt: q.prompt,
-        marks: q.marks,
-      };
-  }
-}
 
 export function createContentRouter(
   contentManager: ContentManager,
@@ -121,48 +47,16 @@ export function createContentRouter(
     const canPreviewDrafts = user.role === 'teacher' || user.role === 'admin';
     const includeDrafts = canPreviewDrafts && String(req.query.includeDrafts ?? '').toLowerCase() === 'true';
 
-    const moduleFilter = typeof req.query.module === 'string' ? req.query.module.trim() : '';
-    const syllabusFilter = typeof req.query.syllabus === 'string' ? req.query.syllabus.trim() : '';
-    const paperFilter = typeof req.query.paper === 'string' ? req.query.paper.trim() : '';
-    const typeFilter = typeof req.query.type === 'string' ? req.query.type.trim() : '';
-    const difficultyFilter = typeof req.query.difficulty === 'string' ? req.query.difficulty.trim() : '';
-    const searchFilter = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
-
     const stats = store.getUserQuestionStats(user.id);
-
-    const filtered: QuestionSummary[] = [];
-    for (const q of snap.questions) {
-      if (q.status === 'draft' && !includeDrafts) continue;
-      if (moduleFilter && !q.syllabus.startsWith(`${moduleFilter}.`) && q.syllabus !== moduleFilter) continue;
-      if (syllabusFilter && q.syllabus !== syllabusFilter) continue;
-      if (paperFilter && q.paper !== paperFilter) continue;
-      if (typeFilter && q.type !== typeFilter) continue;
-      if (difficultyFilter && q.difficulty !== difficultyFilter) continue;
-      if (
-        searchFilter &&
-        !q.id.toLowerCase().includes(searchFilter) &&
-        !q.prompt.toLowerCase().includes(searchFilter) &&
-        !q.syllabus.toLowerCase().includes(searchFilter)
-      ) {
-        continue;
-      }
-
-      const st = stats.get(q.id);
-      filtered.push({
-        id: q.id,
-        syllabus: q.syllabus,
-        paper: q.paper,
-        type: q.type,
-        difficulty: q.difficulty,
-        status: q.status,
-        exam_languages: q.exam_languages,
-        promptPreview: stripMarkdownPreview(q.prompt),
-        dataset: q.type === 'sql_lab' ? q.dataset : undefined,
-        marks: q.type === 'short_structured' ? q.marks : undefined,
-        attempted: Boolean(st),
-        mastered: Boolean(st?.mastered),
-      });
-    }
+    const filtered = filterQuestionSummaries(snap.questions, stats, {
+      module: typeof req.query.module === 'string' ? req.query.module : undefined,
+      syllabus: typeof req.query.syllabus === 'string' ? req.query.syllabus : undefined,
+      paper: typeof req.query.paper === 'string' ? req.query.paper : undefined,
+      type: typeof req.query.type === 'string' ? req.query.type : undefined,
+      difficulty: typeof req.query.difficulty === 'string' ? req.query.difficulty : undefined,
+      q: typeof req.query.q === 'string' ? req.query.q : undefined,
+      includeDrafts,
+    });
 
     res.json({ questions: filtered, includeDrafts });
   });

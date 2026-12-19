@@ -17,7 +17,7 @@
  */
 
 import { Router } from 'express';
-import type { MasteryOverviewResponse, TopicMasteryMetric } from '../../shared/types.js';
+import { computeMasteryOverview } from '../../shared/contentHelpers.js';
 import type { ContentManager } from '../content/contentManager.js';
 import type { AppStore } from '../db/appStore.js';
 import { requireAuth, requireRole } from '../security/middleware.js';
@@ -38,58 +38,8 @@ export function createAnalyticsRouter(contentManager: ContentManager, store: App
   router.get('/mastery', (req, res) => {
     const user = req.authUser!;
     const snap = contentManager.getSnapshot();
-    const verifiedQuestions = snap.questions.filter((q) => q.status === 'verified');
     const stats = store.getUserQuestionStats(user.id);
-
-    const topics: TopicMasteryMetric[] = [];
-    let totalAttempted = 0;
-    let totalMastered = 0;
-
-    for (const part of snap.syllabus.parts) {
-      for (const mod of part.modules) {
-        for (const topic of mod.topics) {
-          const topicQs = verifiedQuestions.filter((q) => q.syllabus === topic.code);
-          let attempted = 0;
-          let mastered = 0;
-          let ratioSum = 0;
-
-          for (const q of topicQs) {
-            const st = stats.get(q.id);
-            if (st) {
-              attempted += 1;
-              ratioSum += st.maxScore > 0 ? st.bestScore / st.maxScore : 0;
-              if (st.mastered) mastered += 1;
-            }
-          }
-
-          totalAttempted += attempted;
-          totalMastered += mastered;
-
-          topics.push({
-            topicCode: topic.code,
-            moduleCode: mod.code,
-            totalQuestions: topicQs.length,
-            attemptedQuestions: attempted,
-            masteredQuestions: mastered,
-            averageScoreRatio: attempted > 0 ? Math.round((ratioSum / attempted) * 100) / 100 : 0,
-          });
-        }
-      }
-    }
-
-    const totalQuestions = verifiedQuestions.length;
-    const payload: MasteryOverviewResponse = {
-      syllabus: snap.syllabus,
-      topics,
-      summary: {
-        totalQuestions,
-        attemptedQuestions: totalAttempted,
-        masteredQuestions: totalMastered,
-        overallMasteryPercent:
-          totalQuestions > 0 ? Math.round((totalMastered / totalQuestions) * 100) : 0,
-      },
-    };
-    res.json(payload);
+    res.json(computeMasteryOverview(snap.syllabus, snap.questions, stats));
   });
 
   function buildModuleCounts(contentManagerRef: ContentManager): {

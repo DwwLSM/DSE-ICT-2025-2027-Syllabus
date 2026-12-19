@@ -13,6 +13,8 @@
     "build": "npm run build:server && npm run build:client",
     "build:server": "tsc -p tsconfig.server.json && node scripts/copy-assets.mjs",
     "build:client": "vite build --config client/vite.config.ts",
+    "build:static": "node scripts/build-static.mjs",
+    "preview:static": "node scripts/preview-static.mjs",
     "start": "node dist/server/server/index.js",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p client/tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint shared server client/src tests",

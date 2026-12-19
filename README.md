@@ -45,6 +45,20 @@ docker compose up -d
 curl http://localhost:3000/health
 ```
 
+## Static Edition (Zero-Server GitHub Pages)
+
+In addition to the full-stack Node.js + SQLite server, the platform compiles into a completely serverless **Static Edition** powered by an in-browser Web Worker WASM SQLite 3 sandbox and `localStorage` progress persistence (with JSON export/import):
+
+```bash
+# Build static bundle locally from a question-bank directory (defaults to ../DSE-ICT-Question-Bank or ./fixtures/golden-content)
+CONTENT_LOCAL_PATH=../DSE-ICT-Question-Bank npm run build:static
+
+# Preview dist/static locally
+npm run preview:static
+```
+
+GitHub Pages deployment is automated via [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml), which fetches the private `DwwLSM/DSE-ICT-Question-Bank` repository at build time using the encrypted Actions secret `CONTENT_GITHUB_TOKEN` (never exposed in client assets), validates all questions and SQLite datasets, and publishes `dist/static/` with SPA fallback routing (`404.html`), `/privacy`, and optional `/ads.txt` and `CNAME`.
+
 ## Testing & Quality Checks
 
 ```bash
