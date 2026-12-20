@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   BarChart3,
   BookOpen,
   CheckCircle2,
+  Compass,
   GraduationCap,
-  List,
   LogOut,
   Moon,
   RotateCcw,
@@ -33,16 +34,18 @@ import { AdSlot } from '../ads/AdSlot';
 import { shouldRenderAdSlots } from '../ads/visibility';
 import { api } from '../api/client';
 import { AdminConsole } from '../components/AdminConsole';
+import {
+  CourseSelectionHub,
+  FocusedSessionBar,
+} from '../components/CourseSelectionHub';
 import { MasteryHeatmap } from '../components/MasteryHeatmap';
 import { McqWorkspace } from '../components/McqWorkspace';
-import { SmartPracticePanel } from '../components/SmartPracticePanel';
 import { SqlLabWorkspace } from '../components/SqlLabWorkspace';
 import { StructuredSelfCheck } from '../components/StructuredSelfCheck';
 import { TeacherConsole } from '../components/TeacherConsole';
 import { TraceTableStudio } from '../components/TraceTableStudio';
 
-type ActiveTab = 'practice' | 'mastery' | 'teacher' | 'admin';
-type PracticeMode = 'smart' | 'browse';
+type ActiveTab = 'courses' | 'practice' | 'mastery' | 'teacher' | 'admin';
 
 const SMART_SCOPE_STORAGE_KEY = 'dse-ict-smart-scope-v1';
 
@@ -101,27 +104,31 @@ export const StudioShell: React.FC<StudioShellProps> = ({
 }) => {
   const deepLinkedIdRef = useRef<string | null>(readDeepLinkedQuestionId());
 
-  const [tab, setTab] = useState<ActiveTab>('practice');
-  const [practiceMode, setPracticeMode] = useState<PracticeMode>(() =>
-    deepLinkedIdRef.current ? 'browse' : 'smart',
+  // Default landing tab is Courses (leftmost), unless opening a direct ?q=<id> deep link
+  const [tab, setTab] = useState<ActiveTab>(() =>
+    deepLinkedIdRef.current ? 'practice' : 'courses',
   );
   const [syllabus, setSyllabus] = useState<SyllabusTree | null>(null);
 
-  // Full unfiltered bank summaries (for Smart Practice scope & live stats)
+  // Full verified bank summaries (powers Courses Hub & Smart Random Practice)
   const [allBankQuestions, setAllBankQuestions] = useState<QuestionSummary[]>([]);
-  // Catalog filtered questions (for Browse Catalog mode)
+  // Filtered catalog questions (powers Practice full-catalog browser)
   const [catalogQuestions, setCatalogQuestions] = useState<QuestionSummary[]>([]);
 
-  const [selectedId, setSelectedId] = useState<string | null>(deepLinkedIdRef.current);
-  const [activeQuestion, setActiveQuestion] = useState<LearnerQuestionDetail | null>(null);
-
-  // Smart Practice state
+  // Step 1 (hub) vs Step 2 (focused smart session) inside Courses tab
+  const [courseStep, setCourseStep] = useState<'hub' | 'session'>('hub');
   const [smartScope, setSmartScope] = useState<SmartPracticeScope>(() => loadSavedSmartScope());
-  const [scopeExpanded, setScopeExpanded] = useState<boolean>(true);
+  const [courseQuestionId, setCourseQuestionId] = useState<string | null>(null);
+  const [courseQuestion, setCourseQuestion] = useState<LearnerQuestionDetail | null>(null);
   const [smartPool, setSmartPool] = useState<SmartSelectionPool>('empty');
   const [smartReason, setSmartReason] = useState<string>('');
+  const [sessionCount, setSessionCount] = useState<number>(0);
 
-  // Browse Catalog filters
+  // Practice tab (full catalog browser) state
+  const [catalogSelectedId, setCatalogSelectedId] = useState<string | null>(
+    deepLinkedIdRef.current,
+  );
+  const [catalogQuestion, setCatalogQuestion] = useState<LearnerQuestionDetail | null>(null);
   const [moduleFilter, setModuleFilter] = useState('');
   const [syllabusFilter, setSyllabusFilter] = useState('');
   const [paperFilter, setPaperFilter] = useState('');
@@ -204,43 +211,55 @@ export const StudioShell: React.FC<StudioShellProps> = ({
     [scopedSmartQuestions],
   );
 
-  const drawSmartQuestion = useCallback(
-    (overrideScope?: SmartPracticeScope, excludeCurrent = true) => {
-      const targetScope = overrideScope ?? smartScope;
-      const result = selectNextSmartQuestion(allVerifiedQuestions, targetScope, {
-        excludeQuestionId: excludeCurrent ? selectedId : null,
-      });
-      setSmartPool(result.pool);
-      setSmartReason(result.reason);
-      setSelectedId(result.question?.id ?? null);
-    },
-    [allVerifiedQuestions, smartScope, selectedId],
-  );
-
-  const handleScopeChange = (nextScope: SmartPracticeScope): void => {
-    setSmartScope(nextScope);
-    const result = selectNextSmartQuestion(allVerifiedQuestions, nextScope, {
-      excludeQuestionId: null,
-    });
-    setSmartPool(result.pool);
-    setSmartReason(result.reason);
-    setSelectedId(result.question?.id ?? null);
-  };
-
-  // Auto-draw initial smart question once verified questions load
-  useEffect(() => {
-    if (practiceMode !== 'smart' || allVerifiedQuestions.length === 0) return;
-    const stillInScope =
-      selectedId !== null && scopedSmartQuestions.some((q) => q.id === selectedId);
-    if (!stillInScope) {
-      const result = selectNextSmartQuestion(allVerifiedQuestions, smartScope, {
+  const handleStartCoursePractice = useCallback(
+    (overrideScope?: SmartPracticeScope) => {
+      const activeScope = overrideScope ?? smartScope;
+      if (overrideScope) setSmartScope(overrideScope);
+      const result = selectNextSmartQuestion(allVerifiedQuestions, activeScope, {
         excludeQuestionId: null,
       });
       setSmartPool(result.pool);
       setSmartReason(result.reason);
-      setSelectedId(result.question?.id ?? null);
+      setCourseQuestionId(result.question?.id ?? null);
+      setSessionCount(result.question ? 1 : 0);
+      setCourseStep('session');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [allVerifiedQuestions, smartScope],
+  );
+
+  const handleDrawNextCourseQuestion = useCallback(() => {
+    const result = selectNextSmartQuestion(allVerifiedQuestions, smartScope, {
+      excludeQuestionId: courseQuestionId,
+    });
+    setSmartPool(result.pool);
+    setSmartReason(result.reason);
+    setCourseQuestionId(result.question?.id ?? null);
+    if (result.question) {
+      setSessionCount((n) => n + 1);
     }
-  }, [practiceMode, allVerifiedQuestions, scopedSmartQuestions, selectedId, smartScope]);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [allVerifiedQuestions, smartScope, courseQuestionId]);
+
+  // Fetch active question detail for Courses Step 2 focused session
+  useEffect(() => {
+    if (!courseQuestionId) {
+      setCourseQuestion(null);
+      return;
+    }
+    let active = true;
+    api
+      .getQuestionDetail(courseQuestionId)
+      .then((res) => {
+        if (active) setCourseQuestion(res.question);
+      })
+      .catch(() => {
+        if (active) setCourseQuestion(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [courseQuestionId]);
 
   const visibleCatalogQuestions = useMemo(() => {
     if (masteryFilter === 'mastered') {
@@ -256,12 +275,33 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   }, [catalogQuestions, masteryFilter]);
 
   useEffect(() => {
-    if (practiceMode !== 'browse') return;
-    setSelectedId((prev) => {
+    // Do not clobber a deep-linked ?q=<id> selection before catalogQuestions finish loading
+    if (catalogQuestions.length === 0) return;
+    setCatalogSelectedId((prev) => {
       if (prev && visibleCatalogQuestions.some((q) => q.id === prev)) return prev;
       return visibleCatalogQuestions[0]?.id ?? null;
     });
-  }, [practiceMode, visibleCatalogQuestions]);
+  }, [catalogQuestions.length, visibleCatalogQuestions]);
+
+  // Fetch active question detail for Practice full-catalog browser
+  useEffect(() => {
+    if (!catalogSelectedId) {
+      setCatalogQuestion(null);
+      return;
+    }
+    let active = true;
+    api
+      .getQuestionDetail(catalogSelectedId)
+      .then((res) => {
+        if (active) setCatalogQuestion(res.question);
+      })
+      .catch(() => {
+        if (active) setCatalogQuestion(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [catalogSelectedId]);
 
   useEffect(() => {
     void loadSyllabus();
@@ -271,25 +311,6 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   useEffect(() => {
     void loadCatalogQuestions();
   }, [loadCatalogQuestions]);
-
-  useEffect(() => {
-    if (!selectedId) {
-      setActiveQuestion(null);
-      return;
-    }
-    let active = true;
-    api
-      .getQuestionDetail(selectedId)
-      .then((res) => {
-        if (active) setActiveQuestion(res.question);
-      })
-      .catch(() => {
-        if (active) setActiveQuestion(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [selectedId]);
 
   const handleProgressUpdated = useCallback(() => {
     void loadAllBankQuestions();
@@ -304,39 +325,29 @@ export const StudioShell: React.FC<StudioShellProps> = ({
     setDifficultyFilter('');
     setMasteryFilter('all');
     setSearchQuery('');
-    setPracticeMode('browse');
     setTab('practice');
   };
 
   const allModules = syllabus?.parts.flatMap((p) => p.modules) ?? [];
 
-  const renderActiveWorkspace = (): React.ReactNode => {
-    if (!activeQuestion) {
+  const renderQuestionWorkspace = (question: LearnerQuestionDetail | null): React.ReactNode => {
+    if (!question) {
       return (
         <div className="card card-pad muted">
-          {practiceMode === 'smart'
-            ? 'No verified questions match your current scope filters. Adjust the modules or filters above.'
-            : 'Select a question from the syllabus catalog to begin practicing.'}
+          Select a question to begin practicing.
         </div>
       );
     }
-
-    if (activeQuestion.type === 'sql_lab') {
-      return (
-        <SqlLabWorkspace question={activeQuestion} onProgressUpdated={handleProgressUpdated} />
-      );
+    if (question.type === 'sql_lab') {
+      return <SqlLabWorkspace question={question} onProgressUpdated={handleProgressUpdated} />;
     }
-    if (activeQuestion.type === 'mcq') {
-      return <McqWorkspace question={activeQuestion} onProgressUpdated={handleProgressUpdated} />;
+    if (question.type === 'mcq') {
+      return <McqWorkspace question={question} onProgressUpdated={handleProgressUpdated} />;
     }
-    if (activeQuestion.type === 'trace_table') {
-      return (
-        <TraceTableStudio question={activeQuestion} onProgressUpdated={handleProgressUpdated} />
-      );
+    if (question.type === 'trace_table') {
+      return <TraceTableStudio question={question} onProgressUpdated={handleProgressUpdated} />;
     }
-    return (
-      <StructuredSelfCheck question={activeQuestion} onProgressUpdated={handleProgressUpdated} />
-    );
+    return <StructuredSelfCheck question={question} onProgressUpdated={handleProgressUpdated} />;
   };
 
   return (
@@ -351,6 +362,13 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         </div>
 
         <nav className="nav-tabs" aria-label="Primary sections">
+          <button
+            type="button"
+            className={`nav-tab ${tab === 'courses' ? 'active' : ''}`}
+            onClick={() => setTab('courses')}
+          >
+            <Compass size={15} /> Courses
+          </button>
           <button
             type="button"
             className={`nav-tab ${tab === 'practice' ? 'active' : ''}`}
@@ -440,280 +458,257 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         )}
 
         <main className="studio-page">
-          {tab === 'practice' && (
-            <div className="stack-md">
-              <div className="practice-mode-bar">
-                <div className="nav-tabs" role="tablist" aria-label="Practice mode">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={practiceMode === 'smart'}
-                    className={`nav-tab ${practiceMode === 'smart' ? 'active' : ''}`}
-                    onClick={() => setPracticeMode('smart')}
-                  >
-                    <Shuffle size={14} /> Smart Practice
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={practiceMode === 'browse'}
-                    className={`nav-tab ${practiceMode === 'browse' ? 'active' : ''}`}
-                    onClick={() => setPracticeMode('browse')}
-                  >
-                    <List size={14} /> Browse Catalog ({allVerifiedQuestions.length})
-                  </button>
-                </div>
+          {/* Tab 1: Courses (Leftmost, Default) — Step 1 Hub -> Step 2 Focused Random Session */}
+          {tab === 'courses' && (
+            courseStep === 'hub' ? (
+              <CourseSelectionHub
+                syllabus={syllabus}
+                allVerifiedQuestions={allVerifiedQuestions}
+                scope={smartScope}
+                scopeStats={smartStats}
+                onChangeScope={setSmartScope}
+                onStartPractice={handleStartCoursePractice}
+              />
+            ) : (
+              <div className="stack-md">
+                <FocusedSessionBar
+                  scope={smartScope}
+                  stats={smartStats}
+                  pool={smartPool}
+                  reason={smartReason}
+                  sessionNumber={sessionCount}
+                  onChangeCourse={() => setCourseStep('hub')}
+                  onDrawNext={handleDrawNextCourseQuestion}
+                />
 
-                <span className="muted" style={{ fontSize: 13 }}>
-                  {practiceMode === 'smart'
-                    ? 'Prioritizes unseen & previously missed questions automatically.'
-                    : 'Search and jump directly to any question across all 8 modules.'}
-                </span>
+                <section aria-label="Focused Practice Workspace">
+                  {renderQuestionWorkspace(courseQuestion)}
+                </section>
+
+                {courseQuestion && smartStats.total > 0 && (
+                  <div className="smart-session-footer">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => setCourseStep('hub')}
+                    >
+                      <ArrowLeft size={15} /> Change Course / Scope
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={handleDrawNextCourseQuestion}
+                    >
+                      <Shuffle size={15} /> Next Random Question
+                    </button>
+                  </div>
+                )}
               </div>
+            )
+          )}
 
-              {practiceMode === 'smart' ? (
-                <div className="stack-md">
-                  <SmartPracticePanel
-                    syllabus={syllabus}
-                    allVerifiedQuestions={allVerifiedQuestions}
-                    scope={smartScope}
-                    stats={smartStats}
-                    activePool={smartPool}
-                    activeReason={smartReason}
-                    scopeExpanded={scopeExpanded}
-                    onToggleScopeExpanded={() => setScopeExpanded((v) => !v)}
-                    onChangeScope={handleScopeChange}
-                    onDrawNext={() => {
-                      setScopeExpanded(false);
-                      drawSmartQuestion(undefined, true);
+          {/* Tab 2: Practice (Middle) — Preserved Uncluttered Full-Catalog Workspace */}
+          {tab === 'practice' && (
+            <div className="practice-layout">
+              <aside className="card catalog-panel" aria-label="Question Navigator">
+                <div className="catalog-filters">
+                  <div className="row-between">
+                    <strong style={{ fontSize: 13 }}>All Questions</strong>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      {visibleCatalogQuestions.length} shown
+                    </span>
+                  </div>
+
+                  <div style={{ position: 'relative' }}>
+                    <Search
+                      size={14}
+                      style={{
+                        position: 'absolute',
+                        left: 10,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        color: 'var(--ink-muted)',
+                      }}
+                    />
+                    <input
+                      className="input"
+                      style={{ paddingLeft: 30, paddingTop: 7, paddingBottom: 7 }}
+                      placeholder="Search ID, topic, keyword…"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                  </div>
+
+                  <select
+                    className="select"
+                    style={{ padding: '6px 9px' }}
+                    aria-label="Filter by syllabus module"
+                    value={moduleFilter}
+                    onChange={(e) => {
+                      setModuleFilter(e.target.value);
+                      setSyllabusFilter('');
                     }}
-                  />
+                  >
+                    <option value="">All Syllabus Modules</option>
+                    {allModules.map((m) => (
+                      <option key={m.code} value={m.code}>
+                        {m.code} — {m.name}
+                      </option>
+                    ))}
+                  </select>
 
-                  <section aria-label="Active Practice Workspace">
-                    {renderActiveWorkspace()}
-                  </section>
+                  <div className="filter-row">
+                    <select
+                      className="select"
+                      style={{ padding: '6px 8px', fontSize: 13 }}
+                      aria-label="Filter by question type"
+                      value={typeFilter}
+                      onChange={(e) => setTypeFilter(e.target.value)}
+                    >
+                      <option value="">All Types</option>
+                      <option value="sql_lab">SQL Lab</option>
+                      <option value="mcq">MCQ</option>
+                      <option value="trace_table">Trace Table</option>
+                      <option value="short_structured">Structured</option>
+                    </select>
 
-                  {activeQuestion && smartStats.total > 0 && (
-                    <div className="smart-session-footer">
-                      <span className="muted" style={{ fontSize: 13 }}>
-                        Done with <code>{activeQuestion.id}</code>? Continue your prioritized queue:
-                      </span>
+                    <select
+                      className="select"
+                      style={{ padding: '6px 8px', fontSize: 13 }}
+                      aria-label="Filter by paper"
+                      value={paperFilter}
+                      onChange={(e) => setPaperFilter(e.target.value)}
+                    >
+                      <option value="">All Papers</option>
+                      <option value="P1A">Paper 1A</option>
+                      <option value="P1B">Paper 1B</option>
+                      <option value="P2A">Paper 2A</option>
+                      <option value="P2B">Paper 2B</option>
+                      <option value="P2C">Paper 2C</option>
+                    </select>
+                  </div>
+
+                  <div className="filter-row">
+                    <select
+                      className="select"
+                      style={{ padding: '6px 8px', fontSize: 13 }}
+                      aria-label="Filter by difficulty"
+                      value={difficultyFilter}
+                      onChange={(e) => setDifficultyFilter(e.target.value)}
+                    >
+                      <option value="">All Levels</option>
+                      <option value="foundation">Foundation</option>
+                      <option value="dse_standard">DSE Standard</option>
+                      <option value="challenge">Challenge</option>
+                    </select>
+
+                    <select
+                      className="select"
+                      style={{ padding: '6px 8px', fontSize: 13 }}
+                      aria-label="Filter by mastery status"
+                      value={masteryFilter}
+                      onChange={(e) =>
+                        setMasteryFilter(
+                          e.target.value as 'all' | 'unseen' | 'wrong' | 'mastered',
+                        )
+                      }
+                    >
+                      <option value="all">All Progress</option>
+                      <option value="unseen">Unseen</option>
+                      <option value="wrong">To Review (Wrong)</option>
+                      <option value="mastered">Mastered</option>
+                    </select>
+                  </div>
+
+                  {syllabusFilter && (
+                    <div className="row-between">
+                      <span className="chip chip-accent">Topic: {syllabusFilter}</span>
                       <button
                         type="button"
-                        className="btn btn-primary"
-                        onClick={() => {
-                          setScopeExpanded(false);
-                          drawSmartQuestion(undefined, true);
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setSyllabusFilter('')}
                       >
-                        <Shuffle size={15} /> Next Random Question
+                        Clear
                       </button>
                     </div>
                   )}
+
+                  {isStaff && (
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 7,
+                        fontSize: 12.5,
+                        color: 'var(--ink-secondary)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={includeDrafts}
+                        onChange={(e) => setIncludeDrafts(e.target.checked)}
+                      />
+                      Include draft questions (staff preview)
+                    </label>
+                  )}
                 </div>
-              ) : (
-                <div className="practice-layout">
-                  <aside className="card catalog-panel" aria-label="Question Navigator">
-                    <div className="catalog-filters">
-                      <div className="row-between">
-                        <strong style={{ fontSize: 13 }}>Question Bank</strong>
-                        <span className="muted" style={{ fontSize: 12 }}>
-                          {visibleCatalogQuestions.length} shown
-                        </span>
-                      </div>
 
-                      <div style={{ position: 'relative' }}>
-                        <Search
-                          size={14}
-                          style={{
-                            position: 'absolute',
-                            left: 10,
-                            top: '50%',
-                            transform: 'translateY(-50%)',
-                            color: 'var(--ink-muted)',
-                          }}
-                        />
-                        <input
-                          className="input"
-                          style={{ paddingLeft: 30, paddingTop: 7, paddingBottom: 7 }}
-                          placeholder="Search ID, topic, keyword…"
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                        />
-                      </div>
-
-                      <select
-                        className="select"
-                        style={{ padding: '6px 9px' }}
-                        aria-label="Filter by syllabus module"
-                        value={moduleFilter}
-                        onChange={(e) => {
-                          setModuleFilter(e.target.value);
-                          setSyllabusFilter('');
-                        }}
+                <div className="catalog-list">
+                  {visibleCatalogQuestions.length === 0 ? (
+                    <p className="muted" style={{ padding: 12 }}>
+                      No questions match the current filters.
+                    </p>
+                  ) : (
+                    visibleCatalogQuestions.map((q) => (
+                      <button
+                        key={q.id}
+                        type="button"
+                        className={`q-item ${catalogSelectedId === q.id ? 'selected' : ''}`}
+                        onClick={() => setCatalogSelectedId(q.id)}
                       >
-                        <option value="">All Syllabus Modules</option>
-                        {allModules.map((m) => (
-                          <option key={m.code} value={m.code}>
-                            {m.code} — {m.name}
-                          </option>
-                        ))}
-                      </select>
-
-                      <div className="filter-row">
-                        <select
-                          className="select"
-                          style={{ padding: '6px 8px', fontSize: 13 }}
-                          aria-label="Filter by question type"
-                          value={typeFilter}
-                          onChange={(e) => setTypeFilter(e.target.value)}
-                        >
-                          <option value="">All Types</option>
-                          <option value="sql_lab">SQL Lab</option>
-                          <option value="mcq">MCQ</option>
-                          <option value="trace_table">Trace Table</option>
-                          <option value="short_structured">Structured</option>
-                        </select>
-
-                        <select
-                          className="select"
-                          style={{ padding: '6px 8px', fontSize: 13 }}
-                          aria-label="Filter by paper"
-                          value={paperFilter}
-                          onChange={(e) => setPaperFilter(e.target.value)}
-                        >
-                          <option value="">All Papers</option>
-                          <option value="P1A">Paper 1A</option>
-                          <option value="P1B">Paper 1B</option>
-                          <option value="P2A">Paper 2A</option>
-                          <option value="P2B">Paper 2B</option>
-                          <option value="P2C">Paper 2C</option>
-                        </select>
-                      </div>
-
-                      <div className="filter-row">
-                        <select
-                          className="select"
-                          style={{ padding: '6px 8px', fontSize: 13 }}
-                          aria-label="Filter by difficulty"
-                          value={difficultyFilter}
-                          onChange={(e) => setDifficultyFilter(e.target.value)}
-                        >
-                          <option value="">All Levels</option>
-                          <option value="foundation">Foundation</option>
-                          <option value="dse_standard">DSE Standard</option>
-                          <option value="challenge">Challenge</option>
-                        </select>
-
-                        <select
-                          className="select"
-                          style={{ padding: '6px 8px', fontSize: 13 }}
-                          aria-label="Filter by mastery status"
-                          value={masteryFilter}
-                          onChange={(e) =>
-                            setMasteryFilter(
-                              e.target.value as 'all' | 'unseen' | 'wrong' | 'mastered',
-                            )
-                          }
-                        >
-                          <option value="all">All Progress</option>
-                          <option value="unseen">Unseen</option>
-                          <option value="wrong">To Review (Wrong)</option>
-                          <option value="mastered">Mastered</option>
-                        </select>
-                      </div>
-
-                      {syllabusFilter && (
-                        <div className="row-between">
-                          <span className="chip chip-accent">Topic: {syllabusFilter}</span>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => setSyllabusFilter('')}
-                          >
-                            Clear
-                          </button>
+                        <div className="q-item-top">
+                          <span className="q-id">{q.id}</span>
+                          <div className="row-gap" style={{ gap: 4 }}>
+                            {q.lastOutcome === 'correct' && (
+                              <CheckCircle2
+                                size={14}
+                                style={{ color: 'var(--pass)' }}
+                                aria-label="Mastered"
+                              />
+                            )}
+                            {q.lastOutcome === 'wrong' && (
+                              <RotateCcw
+                                size={13}
+                                style={{ color: 'var(--warn)' }}
+                                aria-label="To review"
+                              />
+                            )}
+                            <span className="chip">{TYPE_LABELS[q.type] ?? q.type}</span>
+                          </div>
                         </div>
-                      )}
-
-                      {isStaff && (
-                        <label
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 7,
-                            fontSize: 12.5,
-                            color: 'var(--ink-secondary)',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={includeDrafts}
-                            onChange={(e) => setIncludeDrafts(e.target.checked)}
-                          />
-                          Include draft questions (staff preview)
-                        </label>
-                      )}
-                    </div>
-
-                    <div className="catalog-list">
-                      {visibleCatalogQuestions.length === 0 ? (
-                        <p className="muted" style={{ padding: 12 }}>
-                          No questions match the current filters.
-                        </p>
-                      ) : (
-                        visibleCatalogQuestions.map((q) => (
-                          <button
-                            key={q.id}
-                            type="button"
-                            className={`q-item ${selectedId === q.id ? 'selected' : ''}`}
-                            onClick={() => setSelectedId(q.id)}
-                          >
-                            <div className="q-item-top">
-                              <span className="q-id">{q.id}</span>
-                              <div className="row-gap" style={{ gap: 4 }}>
-                                {q.lastOutcome === 'correct' && (
-                                  <CheckCircle2
-                                    size={14}
-                                    style={{ color: 'var(--pass)' }}
-                                    aria-label="Mastered"
-                                  />
-                                )}
-                                {q.lastOutcome === 'wrong' && (
-                                  <RotateCcw
-                                    size={13}
-                                    style={{ color: 'var(--warn)' }}
-                                    aria-label="To review"
-                                  />
-                                )}
-                                <span className="chip">{TYPE_LABELS[q.type] ?? q.type}</span>
-                              </div>
-                            </div>
-                            <div className="q-preview">{q.promptPreview}</div>
-                            <div className="chip-row" style={{ marginTop: 6 }}>
-                              <span className="chip chip-accent">{q.syllabus}</span>
-                              <span className="chip">{q.paper}</span>
-                              {q.lastOutcome === 'wrong' && (
-                                <span className="chip chip-warn">Review</span>
-                              )}
-                              {q.status === 'draft' && <span className="chip chip-warn">Draft</span>}
-                            </div>
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  </aside>
-
-                  <section aria-label="Active Practice Workspace">
-                    {renderActiveWorkspace()}
-                  </section>
+                        <div className="q-preview">{q.promptPreview}</div>
+                        <div className="chip-row" style={{ marginTop: 6 }}>
+                          <span className="chip chip-accent">{q.syllabus}</span>
+                          <span className="chip">{q.paper}</span>
+                          {q.lastOutcome === 'wrong' && (
+                            <span className="chip chip-warn">Review</span>
+                          )}
+                          {q.status === 'draft' && <span className="chip chip-warn">Draft</span>}
+                        </div>
+                      </button>
+                    ))
+                  )}
                 </div>
-              )}
+              </aside>
+
+              <section aria-label="Active Practice Workspace">
+                {renderQuestionWorkspace(catalogQuestion)}
+              </section>
             </div>
           )}
 
+          {/* Tab 3: Mastery (Right) */}
           {tab === 'mastery' && (
             <MasteryHeatmap
               onSelectTopic={handleJumpToTopic}
