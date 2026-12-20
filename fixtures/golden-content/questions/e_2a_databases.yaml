@@ -1,0 +1,84 @@
+module: E-2A
+questions:
+  - id: E2A-SQL-001
+    syllabus: E-2A.b
+    paper: P2A
+    type: sql_lab
+    difficulty: dse_standard
+    status: verified
+    exam_languages: ["en"]
+    dataset: school_library
+    prompt: |
+      Using the `school_library` database, list the `student_id` and `name` of all students who have **never borrowed any book**.
+      Sort the results by `student_id` in ascending order.
+    grading:
+      reference_sql: |
+        SELECT s.student_id, s.name
+        FROM students s
+        LEFT JOIN loans l ON s.student_id = l.student_id
+        WHERE l.loan_id IS NULL
+        ORDER BY s.student_id ASC;
+      order_matters: true
+      check_column_names: true
+    hints:
+      - "A standard INNER JOIN omits students without matching rows in loans."
+      - "Use LEFT JOIN from students to loans, then filter with IS NULL."
+    explanation: |
+      `LEFT JOIN` preserves every student even when no matching row exists in `loans`.
+      Filtering `WHERE l.loan_id IS NULL` isolates students with zero loan records (`S003`, `S005`).
+
+  - id: E2A-SQL-002
+    syllabus: E-2A.b
+    paper: P2A
+    type: sql_lab
+    difficulty: challenge
+    status: verified
+    exam_languages: ["en"]
+    dataset: school_library
+    prompt: |
+      Create a SQL view named `active_loans_view` that displays `student_id`, `name`, and `title` for all loans that have **not yet been returned** (`return_date IS NULL`).
+    grading:
+      reference_sql: |
+        CREATE VIEW active_loans_view AS
+        SELECT s.student_id, s.name, b.title
+        FROM loans l
+        JOIN students s ON l.student_id = s.student_id
+        JOIN books b ON l.book_id = b.book_id
+        WHERE l.return_date IS NULL;
+      verify_sql: |
+        SELECT student_id, name, title
+        FROM active_loans_view
+        ORDER BY student_id ASC, title ASC;
+      order_matters: true
+      check_column_names: true
+    hints:
+      - "Join loans with both students and books."
+      - "Use WHERE return_date IS NULL inside the CREATE VIEW definition."
+    explanation: |
+      Views encapsulate reusable queries without duplicating table data.
+      The grading harness executes your `CREATE VIEW` statement and verifies the view output via a follow-up `SELECT`.
+
+  - id: E2A-SQL-003
+    syllabus: E-2A.b
+    paper: P2A
+    type: sql_lab
+    difficulty: dse_standard
+    status: draft
+    exam_languages: ["en"]
+    dataset: school_library
+    prompt: |
+      *(Draft preview item)* Find the `book_id` and `title` of all Computing books that have been borrowed at least once, using a 1-level subquery.
+    grading:
+      reference_sql: |
+        SELECT book_id, title
+        FROM books
+        WHERE category = 'Computing'
+          AND book_id IN (SELECT DISTINCT book_id FROM loans)
+        ORDER BY book_id ASC;
+      order_matters: true
+      check_column_names: true
+    hints:
+      - "Filter category = 'Computing' in the outer query."
+      - "Use IN (SELECT book_id FROM loans) for the 1-level subquery."
+    explanation: |
+      A 1-level `IN` subquery cleanly checks membership against borrowed book IDs without duplicating rows when a book is borrowed multiple times.

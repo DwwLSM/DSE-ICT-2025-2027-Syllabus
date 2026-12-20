@@ -1,5 +1,12 @@
 node_modules/
+dist/
+build-static-public/
+data/
 .env
-npm-debug.log*
-app.db
-student_practice.db
+*.db
+*.db-shm
+*.db-wal
+coverage/
+.DS_Store
+Thumbs.db
+*.log

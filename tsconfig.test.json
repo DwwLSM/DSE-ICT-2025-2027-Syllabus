@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.server.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node", "vitest/globals"]
+  },
+  "include": [
+    "shared/**/*.ts",
+    "server/**/*.ts",
+    "tests/**/*.ts",
+    "client/src/ads/visibility.ts",
+    "client/src/runtime/localProgressStore.ts",
+    "client/src/runtime/staticClient.ts",
+    "client/src/api/platformClient.ts"
+  ]
+}

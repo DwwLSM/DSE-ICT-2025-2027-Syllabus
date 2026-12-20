@@ -1,0 +1,295 @@
+/**
+ * Interactive Practice & Grading Routes (SQL Lab, MCQ, Trace Table, Structured Self-Check)
+ *
+ * State Invariants:
+ * - All endpoints require authentication + valid session CSRF token on mutations.
+ * - SQL execution endpoints enforce per-user rate limits and run exclusively via `SqlSandboxRunner`.
+ * - Every graded submission is persisted atomically in `AppStore` before responding.
+ * - Draft questions cannot be graded or revealed by student accounts.
+ *
+ * Ownership & Boundaries:
+ * - Thin HTTP adapter gluing `ContentManager`, `SqlSandboxRunner`, pure `graders.ts`, and `AppStore`.
+ *
+ * Concurrency & Performance:
+ * - SQL execution runs off the event loop in isolated `worker_threads`.
+ *
+ * Non-Goals / Anti-Patterns:
+ * - Do not embed grading logic directly in Express handlers.
+ */
+
+import { Router } from 'express';
+import type {
+  McqGradeResponse,
+  McqOptionKey,
+  Question,
+  SqlGradeResponse,
+  StructuredRevealResponse,
+  StructuredSelfCheckResponse,
+  TraceGradeResponse,
+} from '../../shared/types.js';
+import type { AppConfig } from '../config.js';
+import type { ContentManager } from '../content/contentManager.js';
+import type { AppStore } from '../db/appStore.js';
+import {
+  evaluateStructuredSelfCheck,
+  gradeMcq,
+  gradeTraceTable,
+} from '../grading/graders.js';
+import type { SqlSandboxRunner } from '../sandbox/sqlSandboxRunner.js';
+import { requireAuth, requireCsrf } from '../security/middleware.js';
+import { createRateLimiter } from '../security/rateLimit.js';
+
+const VALID_MCQ_OPTIONS = new Set<McqOptionKey>(['A', 'B', 'C', 'D']);
+
+function resolveVisibleQuestion(
+  contentManager: ContentManager,
+  questionId: unknown,
+  role: string,
+): Question | null {
+  if (typeof questionId !== 'string' || !questionId.trim()) return null;
+  const q = contentManager.getSnapshot().questionsById.get(questionId.trim());
+  if (!q) return null;
+  if (q.status === 'draft' && role !== 'teacher' && role !== 'admin') return null;
+  return q;
+}
+
+export function createPracticeRouter(
+  contentManager: ContentManager,
+  store: AppStore,
+  sandbox: SqlSandboxRunner,
+  config: AppConfig,
+): Router {
+  const router = Router();
+  router.use(requireAuth);
+
+  const sqlLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: config.nodeEnv === 'test' ? 300 : 40,
+    keyGenerator: (req) => `sql:${req.authUser?.id ?? req.ip ?? 'anon'}`,
+    message: 'SQL sandbox rate limit reached. Please pause a few seconds before running again.',
+  });
+
+  router.get('/attempts', (req, res) => {
+    const user = req.authUser!;
+    const questionId = typeof req.query.questionId === 'string' ? req.query.questionId.trim() : undefined;
+    const attempts = store.listRecentAttempts(user.id, questionId, 25);
+    res.json({ attempts });
+  });
+
+  router.post('/sql/run', requireCsrf, sqlLimiter, async (req, res) => {
+    const user = req.authUser!;
+    const { questionId, sql } = req.body as { questionId?: unknown; sql?: unknown };
+    if (typeof sql !== 'string') {
+      res.status(400).json({ error: 'SQL string is required.' });
+      return;
+    }
+
+    const q = resolveVisibleQuestion(contentManager, questionId, user.role);
+    if (!q || q.type !== 'sql_lab') {
+      res.status(404).json({ error: 'SQL Lab question not found.' });
+      return;
+    }
+
+    const ds = contentManager.getSnapshot().datasets.get(q.dataset);
+    if (!ds) {
+      res.status(500).json({ error: `Dataset "${q.dataset}" is unavailable.` });
+      return;
+    }
+
+    const result = await sandbox.runQuery(ds, sql, q.grading.verify_sql);
+    res.json(result);
+  });
+
+  router.post('/sql/grade', requireCsrf, sqlLimiter, async (req, res) => {
+    const user = req.authUser!;
+    const { questionId, sql, revealSolution } = req.body as {
+      questionId?: unknown;
+      sql?: unknown;
+      revealSolution?: unknown;
+    };
+    if (typeof sql !== 'string') {
+      res.status(400).json({ error: 'SQL string is required.' });
+      return;
+    }
+
+    const q = resolveVisibleQuestion(contentManager, questionId, user.role);
+    if (!q || q.type !== 'sql_lab') {
+      res.status(404).json({ error: 'SQL Lab question not found.' });
+      return;
+    }
+
+    const ds = contentManager.getSnapshot().datasets.get(q.dataset);
+    if (!ds) {
+      res.status(500).json({ error: `Dataset "${q.dataset}" is unavailable.` });
+      return;
+    }
+
+    try {
+      const outcome = await sandbox.gradeQuestion(ds, q, sql);
+      const attemptId = store.recordAttempt({
+        userId: user.id,
+        questionId: q.id,
+        syllabusCode: q.syllabus,
+        questionType: 'sql_lab',
+        isCorrect: outcome.correct,
+        score: outcome.correct ? 1 : 0,
+        maxScore: 1,
+        payload: { sql },
+        feedback: outcome.diagnostic,
+      });
+
+      const showModelSolution = outcome.correct || Boolean(revealSolution);
+      const payload: SqlGradeResponse = {
+        attemptId,
+        correct: outcome.correct,
+        score: outcome.correct ? 1 : 0,
+        maxScore: 1,
+        diagnostic: outcome.diagnostic,
+        studentResult: outcome.studentResult,
+        expectedPreview: outcome.expectedPreview,
+        explanation: showModelSolution ? q.explanation : undefined,
+        referenceSql: showModelSolution ? q.grading.reference_sql : undefined,
+      };
+      res.json(payload);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to grade SQL submission.',
+      });
+    }
+  });
+
+  router.post('/mcq/grade', requireCsrf, (req, res) => {
+    const user = req.authUser!;
+    const { questionId, option } = req.body as { questionId?: unknown; option?: unknown };
+
+    const q = resolveVisibleQuestion(contentManager, questionId, user.role);
+    if (!q || q.type !== 'mcq') {
+      res.status(404).json({ error: 'MCQ question not found.' });
+      return;
+    }
+
+    if (typeof option !== 'string' || !VALID_MCQ_OPTIONS.has(option as McqOptionKey)) {
+      res.status(400).json({ error: 'Option must be one of A, B, C, or D.' });
+      return;
+    }
+
+    const result = gradeMcq(q, option as McqOptionKey);
+    const attemptId = store.recordAttempt({
+      userId: user.id,
+      questionId: q.id,
+      syllabusCode: q.syllabus,
+      questionType: 'mcq',
+      isCorrect: result.correct,
+      score: result.score,
+      maxScore: result.maxScore,
+      payload: { selectedOption: option },
+      feedback: { correctOption: result.correctOption },
+    });
+
+    const payload: McqGradeResponse = {
+      attemptId,
+      ...result,
+    };
+    res.json(payload);
+  });
+
+  router.post('/trace/grade', requireCsrf, (req, res) => {
+    const user = req.authUser!;
+    const { questionId, rows } = req.body as { questionId?: unknown; rows?: unknown };
+
+    const q = resolveVisibleQuestion(contentManager, questionId, user.role);
+    if (!q || q.type !== 'trace_table') {
+      res.status(404).json({ error: 'Trace table question not found.' });
+      return;
+    }
+
+    if (!Array.isArray(rows) || !rows.every((r) => Array.isArray(r))) {
+      res.status(400).json({ error: 'rows must be a 2D array of strings.' });
+      return;
+    }
+
+    const sanitizedRows = (rows as unknown[][]).map((row) => row.map((cell) => String(cell ?? '')));
+    const result = gradeTraceTable(q, sanitizedRows);
+
+    const attemptId = store.recordAttempt({
+      userId: user.id,
+      questionId: q.id,
+      syllabusCode: q.syllabus,
+      questionType: 'trace_table',
+      isCorrect: result.correct,
+      score: result.score,
+      maxScore: result.maxScore,
+      payload: { rows: sanitizedRows },
+      feedback: { firstDivergedRow: result.firstDivergedRow },
+    });
+
+    const payload: TraceGradeResponse = {
+      attemptId,
+      ...result,
+    };
+    res.json(payload);
+  });
+
+  router.post('/structured/reveal', requireCsrf, (req, res) => {
+    const user = req.authUser!;
+    const { questionId } = req.body as { questionId?: unknown };
+
+    const q = resolveVisibleQuestion(contentManager, questionId, user.role);
+    if (!q || q.type !== 'short_structured') {
+      res.status(404).json({ error: 'Short structured question not found.' });
+      return;
+    }
+
+    const payload: StructuredRevealResponse = {
+      questionId: q.id,
+      marks: q.marks,
+      marking_scheme: q.marking_scheme,
+      sample_answer: q.sample_answer,
+      common_pitfalls: q.common_pitfalls,
+    };
+    res.json(payload);
+  });
+
+  router.post('/structured/self-check', requireCsrf, (req, res) => {
+    const user = req.authUser!;
+    const { questionId, answerText, checkedIndices, reflection } = req.body as {
+      questionId?: unknown;
+      answerText?: unknown;
+      checkedIndices?: unknown;
+      reflection?: unknown;
+    };
+
+    const q = resolveVisibleQuestion(contentManager, questionId, user.role);
+    if (!q || q.type !== 'short_structured') {
+      res.status(404).json({ error: 'Short structured question not found.' });
+      return;
+    }
+
+    if (!Array.isArray(checkedIndices) || !checkedIndices.every((n) => typeof n === 'number')) {
+      res.status(400).json({ error: 'checkedIndices must be an array of numbers.' });
+      return;
+    }
+
+    const evaluated = evaluateStructuredSelfCheck(q, checkedIndices as number[]);
+    const saved = store.recordStructuredSelfAssessment({
+      userId: user.id,
+      questionId: q.id,
+      syllabusCode: q.syllabus,
+      answerText: typeof answerText === 'string' ? answerText : '',
+      checkedIndices: evaluated.checkedIndices,
+      awardedMarks: evaluated.awardedMarks,
+      maxMarks: evaluated.maxMarks,
+      reflection: typeof reflection === 'string' ? reflection.slice(0, 1000) : '',
+    });
+
+    const payload: StructuredSelfCheckResponse = {
+      attemptId: saved.attemptId,
+      awardedMarks: evaluated.awardedMarks,
+      maxMarks: evaluated.maxMarks,
+      isCorrect: saved.isCorrect,
+    };
+    res.json(payload);
+  });
+
+  return router;
+}

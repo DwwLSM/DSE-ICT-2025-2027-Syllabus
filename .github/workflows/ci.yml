@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "remake/**"]
+  pull_request:
+    branches: ["main", "remake/**"]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Unit, sandbox, content-sync & integration tests
+        run: npm test
+
+      - name: Production build (server + frontend)
+        run: npm run build

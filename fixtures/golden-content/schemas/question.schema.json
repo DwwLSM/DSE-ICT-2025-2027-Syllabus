@@ -1,0 +1,237 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dse-ict.local/schemas/question.schema.json",
+  "title": "HKDSE ICT Question File Schema",
+  "description": "Schema for YAML question files consumed by the HKDSE ICT (2025-2027) Learning Platform.",
+  "type": "object",
+  "required": ["questions"],
+  "additionalProperties": false,
+  "properties": {
+    "module": {
+      "type": "string",
+      "description": "Optional module code hint for authoring clarity (e.g., C-A, E-2A)."
+    },
+    "questions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/question"
+      }
+    }
+  },
+  "$defs": {
+    "question": {
+      "type": "object",
+      "required": [
+        "id",
+        "syllabus",
+        "paper",
+        "type",
+        "difficulty",
+        "status",
+        "prompt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$"
+        },
+        "syllabus": {
+          "type": "string",
+          "pattern": "^(C-[A-E]\\.[a-d]|E-2[A-C]\\.[a-c])$"
+        },
+        "paper": {
+          "type": "string",
+          "enum": ["P1A", "P1B", "P2A", "P2B", "P2C"]
+        },
+        "type": {
+          "type": "string",
+          "enum": ["mcq", "sql_lab", "trace_table", "short_structured"]
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["foundation", "dse_standard", "challenge"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "verified"]
+        },
+        "exam_languages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 2
+          },
+          "minItems": 1
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 5
+        },
+        "options": {
+          "type": "object",
+          "required": ["A", "B", "C", "D"],
+          "additionalProperties": false,
+          "properties": {
+            "A": { "type": "string", "minLength": 1 },
+            "B": { "type": "string", "minLength": 1 },
+            "C": { "type": "string", "minLength": 1 },
+            "D": { "type": "string", "minLength": 1 }
+          }
+        },
+        "answer": {
+          "type": "string",
+          "enum": ["A", "B", "C", "D"]
+        },
+        "distractor_notes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "A": { "type": "string", "minLength": 1 },
+            "B": { "type": "string", "minLength": 1 },
+            "C": { "type": "string", "minLength": 1 },
+            "D": { "type": "string", "minLength": 1 }
+          }
+        },
+        "dataset": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$"
+        },
+        "grading": {
+          "type": "object",
+          "required": ["reference_sql", "order_matters", "check_column_names"],
+          "additionalProperties": false,
+          "properties": {
+            "reference_sql": { "type": "string", "minLength": 5 },
+            "verify_sql": { "type": "string", "minLength": 5 },
+            "order_matters": { "type": "boolean" },
+            "check_column_names": { "type": "boolean" }
+          }
+        },
+        "hints": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "code": {
+          "type": "string",
+          "minLength": 5
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "expected_rows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "marks": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "marking_scheme": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["point", "marks"],
+            "additionalProperties": false,
+            "properties": {
+              "point": { "type": "string", "minLength": 1 },
+              "marks": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "sample_answer": {
+          "type": "string",
+          "minLength": 3
+        },
+        "common_pitfalls": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "explanation": {
+          "type": "string",
+          "minLength": 3
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "mcq" } } },
+          "then": {
+            "required": ["options", "answer", "explanation"],
+            "not": {
+              "anyOf": [
+                { "required": ["dataset"] },
+                { "required": ["grading"] },
+                { "required": ["code"] },
+                { "required": ["columns"] },
+                { "required": ["expected_rows"] },
+                { "required": ["marks"] },
+                { "required": ["marking_scheme"] },
+                { "required": ["sample_answer"] }
+              ]
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "sql_lab" } } },
+          "then": {
+            "required": ["dataset", "grading", "explanation"],
+            "not": {
+              "anyOf": [
+                { "required": ["options"] },
+                { "required": ["answer"] },
+                { "required": ["code"] },
+                { "required": ["columns"] },
+                { "required": ["expected_rows"] },
+                { "required": ["marks"] },
+                { "required": ["marking_scheme"] },
+                { "required": ["sample_answer"] }
+              ]
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "trace_table" } } },
+          "then": {
+            "required": ["code", "columns", "expected_rows", "explanation"],
+            "not": {
+              "anyOf": [
+                { "required": ["options"] },
+                { "required": ["answer"] },
+                { "required": ["dataset"] },
+                { "required": ["grading"] },
+                { "required": ["marks"] },
+                { "required": ["marking_scheme"] },
+                { "required": ["sample_answer"] }
+              ]
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "short_structured" } } },
+          "then": {
+            "required": ["marks", "marking_scheme", "sample_answer"],
+            "not": {
+              "anyOf": [
+                { "required": ["options"] },
+                { "required": ["answer"] },
+                { "required": ["dataset"] },
+                { "required": ["grading"] },
+                { "required": ["code"] },
+                { "required": ["columns"] },
+                { "required": ["expected_rows"] }
+              ]
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    }
+  }
+}
