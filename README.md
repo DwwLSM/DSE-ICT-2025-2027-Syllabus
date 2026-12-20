@@ -57,7 +57,15 @@ CONTENT_LOCAL_PATH=../DSE-ICT-Question-Bank npm run build:static
 npm run preview:static
 ```
 
-GitHub Pages deployment is automated via [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml), which fetches the private `DwwLSM/DSE-ICT-Question-Bank` repository at build time using the encrypted Actions secret `CONTENT_GITHUB_TOKEN` (never exposed in client assets), validates all questions and SQLite datasets, and publishes `dist/static/` with SPA fallback routing (`404.html`), `/privacy`, and optional `/ads.txt` and `CNAME`.
+GitHub Pages deployment is automated via [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml), which fetches the private `DwwLSM/DSE-ICT-Question-Bank` repository at build time using the encrypted Actions secret `CONTENT_GITHUB_TOKEN` (never exposed in client assets), validates all questions and SQLite datasets, and publishes `dist/static/` with SPA fallback routing (`404.html`), `/privacy`, `robots.txt`, `sitemap.xml`, and optional `/ads.txt` and `CNAME`.
+
+### Custom Domain & Google AdSense Setup (GitHub Pages)
+To bind a custom root domain and activate Google AdSense on the static edition without touching code, add repository **Variables** (or `ADS_TXT_CONTENT` as a Secret/Variable) under **Settings → Secrets and variables → Actions**:
+- `PAGES_CNAME`: Your custom domain (e.g., `ict.example.com`). Automatically switches `VITE_BASE_PATH` to `/`, emits `CNAME`, and updates `sitemap.xml`/`robots.txt`.
+- `VITE_AD_PROVIDER`: Set to `adsense` (defaults to calm `placeholder` side rails).
+- `VITE_ADSENSE_CLIENT_ID`: Your publisher ID (`ca-pub-...`). Automatically generates `/ads.txt` if `ADS_TXT_CONTENT` is not explicitly set.
+- `VITE_ADSENSE_SLOT_LEFT`, `VITE_ADSENSE_SLOT_RIGHT`: Desktop side-rail slot IDs.
+- `ADS_TXT_CONTENT` *(optional)*: Custom multi-line `/ads.txt` content overriding the auto-generated line.
 
 ## Testing & Quality Checks
 

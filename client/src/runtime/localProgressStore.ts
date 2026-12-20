@@ -130,6 +130,7 @@ export class LocalProgressStore {
     const env = this.load();
     const map = new Map<string, QuestionProgressSnapshot>();
     for (const a of env.attempts) {
+      const outcome = a.isCorrect ? 'correct' : 'wrong';
       const prev = map.get(a.questionId);
       if (!prev) {
         map.set(a.questionId, {
@@ -139,6 +140,7 @@ export class LocalProgressStore {
           bestScore: a.score,
           maxScore: a.maxScore,
           mastered: a.isCorrect,
+          lastOutcome: outcome,
           lastAttemptAt: a.createdAt,
         });
       } else {
@@ -146,7 +148,8 @@ export class LocalProgressStore {
         prev.bestScore = Math.max(prev.bestScore, a.score);
         prev.maxScore = Math.max(prev.maxScore, a.maxScore);
         prev.mastered = prev.mastered || a.isCorrect;
-        if (a.createdAt > prev.lastAttemptAt) prev.lastAttemptAt = a.createdAt;
+        prev.lastOutcome = outcome;
+        if (a.createdAt >= prev.lastAttemptAt) prev.lastAttemptAt = a.createdAt;
       }
     }
     return map;

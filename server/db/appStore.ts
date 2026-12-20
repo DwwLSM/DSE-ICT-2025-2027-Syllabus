@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type {
+  AttemptOutcome,
   AuthUser,
   ClassRecord,
   ContentSyncAuditRecord,
@@ -79,6 +80,7 @@ export interface UserQuestionStats {
   bestScore: number;
   maxScore: number;
   mastered: boolean;
+  lastOutcome: AttemptOutcome;
   lastAttemptAt: string;
 }
 
@@ -610,16 +612,23 @@ export class AppStore {
   public getUserQuestionStats(userId: number): Map<string, UserQuestionStats> {
     const rows = this.db
       .prepare(
-        `SELECT question_id,
-                syllabus_code,
+        `SELECT a.question_id,
+                a.syllabus_code,
                 COUNT(*) AS attempts,
-                MAX(score) AS best_score,
-                MAX(max_score) AS max_score,
-                MAX(is_correct) AS mastered,
-                MAX(created_at) AS last_attempt_at
-         FROM attempts
-         WHERE user_id = ?
-         GROUP BY question_id`,
+                MAX(a.score) AS best_score,
+                MAX(a.max_score) AS max_score,
+                MAX(a.is_correct) AS mastered,
+                MAX(a.created_at) AS last_attempt_at,
+                (
+                  SELECT a2.is_correct
+                  FROM attempts a2
+                  WHERE a2.user_id = a.user_id AND a2.question_id = a.question_id
+                  ORDER BY a2.id DESC
+                  LIMIT 1
+                ) AS last_is_correct
+         FROM attempts a
+         WHERE a.user_id = ?
+         GROUP BY a.question_id`,
       )
       .all(userId) as Array<{
       question_id: string;
@@ -629,6 +638,7 @@ export class AppStore {
       max_score: number;
       mastered: number;
       last_attempt_at: string;
+      last_is_correct: number;
     }>;
 
     const map = new Map<string, UserQuestionStats>();
@@ -640,6 +650,7 @@ export class AppStore {
         bestScore: Number(r.best_score),
         maxScore: Number(r.max_score),
         mastered: Number(r.mastered) === 1,
+        lastOutcome: Number(r.last_is_correct) === 1 ? 'correct' : 'wrong',
         lastAttemptAt: r.last_attempt_at,
       });
     }

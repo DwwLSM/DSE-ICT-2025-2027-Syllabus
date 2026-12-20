@@ -27,14 +27,31 @@ export const PrivacyPage: React.FC<PrivacyPageProps> = ({
 
         <article className="card card-pad stack-md">
           <div>
-            <span className="chip chip-accent">Privacy &amp; Data Stewardship</span>
+            <span className="chip chip-accent">About &amp; Data Stewardship</span>
             <h1 style={{ margin: '10px 0 4px', fontSize: 24, letterSpacing: '-0.02em' }}>
-              Privacy Policy &amp; Cookie Notice
+              About, Privacy Policy &amp; Cookie Notice
             </h1>
             <p className="muted" style={{ margin: 0 }}>
               HKDSE ICT (2025–2027) Interactive Learning &amp; SQL Practice Platform
             </p>
           </div>
+
+          <section className="stack-sm">
+            <h2 className="section-heading" style={{ marginBottom: 0 }}>
+              About This Educational Platform
+            </h2>
+            <p className="muted" style={{ color: 'var(--ink-secondary)', margin: 0 }}>
+              This platform is an interactive study studio aligned with the{' '}
+              <strong>CDC–HKEAA HKDSE ICT (2025–2027) Curriculum</strong>. It supports Compulsory
+              modules (<code>C-A</code> Information Processing, <code>C-B</code> Computer Systems,{' '}
+              <code>C-C</code> Internet &amp; Security, <code>C-D</code> Computational Thinking &amp;
+              Programming, <code>C-E</code> Social Implications) and Elective modules (
+              <code>E-2A</code> Databases with live SQLite SQL Lab practice, <code>E-2B</code> Web
+              Application Development, and <code>E-2C</code> Algorithm &amp; Programming) through
+              verified multiple-choice items, hands-on SQL grading, trace-table dry runs, and
+              marking-scheme self-assessments.
+            </p>
+          </section>
 
           <section className="stack-sm">
             <div className="row-gap">

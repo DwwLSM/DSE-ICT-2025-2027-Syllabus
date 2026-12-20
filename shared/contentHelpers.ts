@@ -152,6 +152,8 @@ export function filterQuestionSummaries(
       marks: q.type === 'short_structured' ? q.marks : undefined,
       attempted: Boolean(st),
       mastered: Boolean(st?.mastered),
+      lastOutcome: st ? st.lastOutcome : 'unseen',
+      lastAttemptAt: st?.lastAttemptAt ?? null,
     });
   }
   return filtered;

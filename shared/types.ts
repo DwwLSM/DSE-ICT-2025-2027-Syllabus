@@ -25,6 +25,7 @@ export type McqOptionKey = 'A' | 'B' | 'C' | 'D';
 export type UserRole = 'student' | 'teacher' | 'admin';
 export type PlanTier = 'free' | 'supporter' | 'school_licensed';
 export type AdProviderType = 'placeholder' | 'adsense' | 'sponsor' | 'none';
+export type AttemptOutcome = 'unseen' | 'wrong' | 'correct';
 
 export interface SyllabusTopic {
   code: string;
@@ -127,6 +128,8 @@ export interface QuestionSummary {
   marks?: number;
   attempted: boolean;
   mastered: boolean;
+  lastOutcome: AttemptOutcome;
+  lastAttemptAt?: string | null;
 }
 
 /** Question detail returned to learner workspace (answer keys withheld until graded/revealed) */
@@ -415,5 +418,6 @@ export interface QuestionProgressSnapshot {
   bestScore: number;
   maxScore: number;
   mastered: boolean;
+  lastOutcome: AttemptOutcome;
   lastAttemptAt: string;
 }

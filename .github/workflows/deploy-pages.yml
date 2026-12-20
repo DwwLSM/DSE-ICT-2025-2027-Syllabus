@@ -57,6 +57,7 @@ jobs:
           CONTENT_REF: ${{ inputs.content_ref || vars.CONTENT_REF || 'main' }}
           CONTENT_GITHUB_TOKEN: ${{ secrets.CONTENT_GITHUB_TOKEN }}
           VITE_BASE_PATH: ${{ steps.base.outputs.path }}
+          PAGES_PUBLIC_ORIGIN: ${{ steps.pages.outputs.origin }}
           VITE_ADS_ENABLED: ${{ vars.VITE_ADS_ENABLED || 'true' }}
           VITE_AD_PROVIDER: ${{ vars.VITE_AD_PROVIDER || 'placeholder' }}
           VITE_ADSENSE_CLIENT_ID: ${{ vars.VITE_ADSENSE_CLIENT_ID }}
@@ -65,7 +66,7 @@ jobs:
           VITE_AD_SPONSOR_LABEL: ${{ vars.VITE_AD_SPONSOR_LABEL }}
           VITE_AD_SPONSOR_HEADLINE: ${{ vars.VITE_AD_SPONSOR_HEADLINE }}
           VITE_AD_SPONSOR_URL: ${{ vars.VITE_AD_SPONSOR_URL }}
-          ADS_TXT_CONTENT: ${{ vars.ADS_TXT_CONTENT }}
+          ADS_TXT_CONTENT: ${{ secrets.ADS_TXT_CONTENT || vars.ADS_TXT_CONTENT }}
           PAGES_CNAME: ${{ vars.PAGES_CNAME }}
         run: npm run build:static
 
