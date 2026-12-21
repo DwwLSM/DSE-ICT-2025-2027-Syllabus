@@ -31,3 +31,46 @@ questions:
       - `i = 1`: `A[1] = 7 > 4`, so `best` becomes `7` and `count` becomes `1`.
       - `i = 2`: `A[2] = 2` is not greater than `7`, so `best` and `count` remain unchanged.
       - `i = 3`: `A[3] = 9 > 7`, so `best` becomes `9` and `count` becomes `2`.
+
+  - id: CD-PY-001
+    syllabus: C-D.c
+    paper: P1B
+    type: python_lab
+    difficulty: dse_standard
+    status: verified
+    exam_languages: ["en"]
+    prompt: |
+      Implement `count_passing(scores, threshold)` that takes a list of numeric exam scores and returns how many scores are greater than or equal to `threshold`.
+    starter_code: |
+      def count_passing(scores, threshold):
+          # Write your code here
+          pass
+    reference_solution: |
+      def count_passing(scores, threshold):
+          count = 0
+          for s in scores:
+              if s >= threshold:
+                  count += 1
+          return count
+    test_cases:
+      - name: "Mixed scores"
+        call: "count_passing([45, 50, 72, 30, 88], 50)"
+        expected_return: "3"
+        hidden: false
+      - name: "All failing"
+        call: "count_passing([10, 20, 35], 50)"
+        expected_return: "0"
+        hidden: false
+      - name: "Empty list"
+        call: "count_passing([], 50)"
+        expected_return: "0"
+        hidden: true
+      - name: "Exact boundary"
+        call: "count_passing([50, 50], 50)"
+        expected_return: "2"
+        hidden: true
+    hints:
+      - "Initialise a counter `count = 0` before looping over `scores`."
+      - "Use `>=` so scores equal to `threshold` are counted as passing."
+    explanation: |
+      Iterating once through `scores` and incrementing `count` whenever `s >= threshold` handles empty lists and boundary values in O(n) time.

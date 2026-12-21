@@ -45,6 +45,12 @@ export interface AppConfig {
     password: string;
     displayName: string;
   } | null;
+  site: {
+    title: string;
+    subtitle: string;
+    brandMark: string;
+    defaultTheme: 'light' | 'dark';
+  };
   authGoogle: {
     enabled: boolean;
     clientId: string | null;
@@ -150,6 +156,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd: string = p
       ? { username: bootUser, password: bootPass, displayName: bootName }
       : null;
 
+  const siteTitle = env.SITE_TITLE?.trim() || 'HKDSE ICT Studio';
+  const siteSubtitle = env.SITE_SUBTITLE?.trim() || '2025–2027 Syllabus';
+  const siteBrandMark = env.SITE_BRAND_MARK?.trim().slice(0, 6) || 'ICT';
+  const defaultTheme: 'light' | 'dark' =
+    env.DEFAULT_THEME?.trim().toLowerCase() === 'dark' ? 'dark' : 'light';
+
   // Optional Google Sign-In (enabled by default, degrades gracefully when credentials absent)
   const googleEnabled = parseBoolean(env.AUTH_GOOGLE_ENABLED, true);
   const googleClientId = env.GOOGLE_CLIENT_ID?.trim() || null;
@@ -185,6 +197,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd: string = p
     sqlTimeoutMs,
     sqlMaxRows,
     bootstrapAdmin,
+    site: {
+      title: siteTitle,
+      subtitle: siteSubtitle,
+      brandMark: siteBrandMark,
+      defaultTheme,
+    },
     authGoogle: {
       enabled: googleEnabled,
       clientId: googleClientId,
@@ -224,6 +242,12 @@ export function buildPublicClientConfig(config: AppConfig): PublicClientConfig {
       : null;
 
   return {
+    site: {
+      title: config.site.title,
+      subtitle: config.site.subtitle,
+      brandMark: config.site.brandMark,
+      defaultTheme: config.site.defaultTheme,
+    },
     auth: {
       googleEnabled: config.authGoogle.enabled,
       googleConfigured: isGoogleAuthConfigured(config),

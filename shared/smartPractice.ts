@@ -2,7 +2,8 @@
  * Smart Random Practice Selector (Shared Inner Core)
  *
  * State Invariants:
- * - Draws strictly from verified questions matching `scope` (`modules`, optional `types` and `difficulties`).
+ * - Draws strictly from verified questions matching `scope` (`modules`, optional `types`, `difficulties`, and `includeExtension`).
+ * - Difficulty tiers declared with `default_included: false` in `syllabus.yaml` (e.g., `extension_5star`) are excluded by default unless `scope.includeExtension === true` or explicitly listed in `scope.difficulties`.
  * - Priority Pool (`lastOutcome === 'wrong'` or `'unseen'`) ALWAYS takes strict precedence over `lastOutcome === 'correct'` items.
  * - Within the Priority Pool, `wrong` items carry gentle extra weight (`wrongWeight`, default 1.6 vs `unseenWeight = 1.0`) so recent mistakes resurface naturally alongside fresh questions.
  * - Never returns `excludeQuestionId` back-to-back whenever at least one other eligible candidate exists in the active pool.
@@ -13,22 +14,57 @@
  * - Shared identically by both Static Edition and Full-Stack Edition.
  *
  * Concurrency & Performance:
- * - O(N) single-pass partitioning and weighted draw over the active pool (N <= 252+, sub-millisecond).
+ * - O(N) single-pass partitioning and weighted draw over the active pool (N <= 1,000+, sub-millisecond).
  *
  * Non-Goals / Anti-Patterns:
  * - Do not mutate input arrays or read `Math.random` directly without going through the injectable `rng`.
  * - Do not leak `draft` questions into randomized student sessions.
  */
 
-import type { Difficulty, QuestionSummary, QuestionType } from './types.js';
+import type {
+  Difficulty,
+  QuestionSummary,
+  QuestionType,
+  SyllabusDifficultyTier,
+  SyllabusTree,
+} from './types.js';
+
+export const DEFAULT_FALLBACK_DIFFICULTY_TIERS: readonly SyllabusDifficultyTier[] = [
+  {
+    code: 'foundation',
+    label: 'Foundation',
+    description: 'Core syllabus definitions, straightforward recall, and single-step operations.',
+    default_included: true,
+  },
+  {
+    code: 'dse_standard',
+    label: 'DSE Standard',
+    description: 'Authentic HKDSE Paper 1 / Paper 2 standard difficulty and multi-step applications.',
+    default_included: true,
+  },
+  {
+    code: 'challenge',
+    label: 'Challenge',
+    description: 'High-discrimination HKDSE Level 5 / 5* questions integrating multiple concepts.',
+    default_included: true,
+  },
+  {
+    code: 'extension_5star',
+    label: '5** Extension',
+    description: 'Optional stretch questions for 5** aspirants.',
+    default_included: false,
+  },
+];
 
 export interface SmartPracticeScope {
   /** Empty array means ALL modules (entire verified question bank) */
   modules: string[];
   /** Empty or omitted means all question types */
   types?: QuestionType[];
-  /** Empty or omitted means all difficulties */
+  /** Empty or omitted means all core difficulties (plus extension tiers if `includeExtension` is true) */
   difficulties?: Difficulty[];
+  /** Opt-in toggle for syllabus difficulty tiers declared with `default_included: false` (e.g. `extension_5star`) */
+  includeExtension?: boolean;
 }
 
 export interface ScopeProgressStats {
@@ -60,6 +96,8 @@ export interface SmartSelectionOptions {
   wrongWeight?: number;
   /** Relative sampling weight for unseen questions (default 1.0) */
   unseenWeight?: number;
+  /** Optional syllabus tree supplying declarative `difficulty_tiers` */
+  syllabus?: SyllabusTree | null;
   /** Injectable PRNG returning [0, 1) for deterministic testing */
   rng?: () => number;
 }
@@ -69,20 +107,106 @@ export function extractModuleCode(syllabusCode: string): string {
   return dot > 0 ? syllabusCode.slice(0, dot) : syllabusCode;
 }
 
+/**
+ * Returns the declarative difficulty tiers from `syllabus.yaml`, falling back cleanly
+ * to the standard 4-tier HKDSE definition for backward compatibility with v1/v2 banks.
+ */
+export function resolveDifficultyTiers(
+  syllabus?: SyllabusTree | null,
+): SyllabusDifficultyTier[] {
+  if (syllabus && Array.isArray(syllabus.difficulty_tiers) && syllabus.difficulty_tiers.length > 0) {
+    return syllabus.difficulty_tiers;
+  }
+  return [...DEFAULT_FALLBACK_DIFFICULTY_TIERS];
+}
+
+export function resolveDefaultIncludedTiers(syllabus?: SyllabusTree | null): Difficulty[] {
+  return resolveDifficultyTiers(syllabus)
+    .filter((tier) => tier.default_included !== false)
+    .map((tier) => tier.code);
+}
+
+export function resolveExtensionTierCodes(syllabus?: SyllabusTree | null): Difficulty[] {
+  return resolveDifficultyTiers(syllabus)
+    .filter((tier) => tier.default_included === false)
+    .map((tier) => tier.code);
+}
+
+export function isExtensionDifficulty(
+  difficulty: Difficulty,
+  syllabus?: SyllabusTree | null,
+): boolean {
+  return resolveExtensionTierCodes(syllabus).includes(difficulty);
+}
+
+export function formatDifficultyLabel(
+  difficulty: Difficulty,
+  syllabus?: SyllabusTree | null,
+): string {
+  const tier = resolveDifficultyTiers(syllabus).find((t) => t.code === difficulty);
+  if (tier) return tier.label;
+  if (difficulty === 'extension_5star') return '5** Extension';
+  if (difficulty === 'dse_standard') return 'DSE Standard';
+  return difficulty.charAt(0).toUpperCase() + difficulty.slice(1).replace(/_/g, ' ');
+}
+
+/**
+ * Resolves the declarative default practice scope from `syllabus.yaml`.
+ * A module is default-selected if `module.default_selected === true`, OR if its
+ * parent part declares `default_selected: true` and the module does not explicitly
+ * opt out (`default_selected: false`).
+ * Always starts with `includeExtension: false` so `default_included: false` tiers
+ * (such as `extension_5star`) remain opt-in.
+ */
+export function resolveDefaultScopeFromSyllabus(
+  syllabus: SyllabusTree | null | undefined,
+): SmartPracticeScope {
+  if (!syllabus || !Array.isArray(syllabus.parts)) {
+    return { modules: [], includeExtension: false };
+  }
+
+  const allModuleCodes: string[] = [];
+  const defaultModuleCodes: string[] = [];
+
+  for (const part of syllabus.parts) {
+    const partDefault = part.default_selected === true;
+    for (const mod of part.modules) {
+      allModuleCodes.push(mod.code);
+      const isSelected =
+        mod.default_selected === true || (partDefault && mod.default_selected !== false);
+      if (isSelected) {
+        defaultModuleCodes.push(mod.code);
+      }
+    }
+  }
+
+  if (defaultModuleCodes.length === 0 || defaultModuleCodes.length === allModuleCodes.length) {
+    return { modules: [], includeExtension: false };
+  }
+  return { modules: defaultModuleCodes.sort(), includeExtension: false };
+}
+
 export function filterQuestionsBySmartScope(
   questions: readonly QuestionSummary[],
   scope: SmartPracticeScope,
+  syllabus?: SyllabusTree | null,
 ): QuestionSummary[] {
   const moduleSet = scope.modules.length > 0 ? new Set(scope.modules) : null;
   const typeSet = scope.types && scope.types.length > 0 ? new Set(scope.types) : null;
   const diffSet =
     scope.difficulties && scope.difficulties.length > 0 ? new Set(scope.difficulties) : null;
+  const extensionSet = new Set<Difficulty>(resolveExtensionTierCodes(syllabus));
+  const includeExtension = scope.includeExtension === true;
 
   return questions.filter((q) => {
     if (q.status !== 'verified') return false;
     if (moduleSet && !moduleSet.has(extractModuleCode(q.syllabus))) return false;
     if (typeSet && !typeSet.has(q.type)) return false;
-    if (diffSet && !diffSet.has(q.difficulty)) return false;
+    if (diffSet) {
+      if (!diffSet.has(q.difficulty)) return false;
+    } else if (!includeExtension && extensionSet.has(q.difficulty)) {
+      return false;
+    }
     return true;
   });
 }
@@ -143,7 +267,7 @@ export function selectNextSmartQuestion(
   scope: SmartPracticeScope,
   options: SmartSelectionOptions = {},
 ): SmartSelectionResult {
-  const scoped = filterQuestionsBySmartScope(questions, scope);
+  const scoped = filterQuestionsBySmartScope(questions, scope, options.syllabus);
   const stats = computeScopeStats(scoped);
 
   if (scoped.length === 0) {

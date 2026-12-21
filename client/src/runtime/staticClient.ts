@@ -23,6 +23,7 @@ import {
 } from '../../../shared/contentHelpers.js';
 import {
   evaluateStructuredSelfCheck,
+  gradeFillInTheBlank,
   gradeMcq,
   gradeTraceTable,
 } from '../../../shared/graders.js';
@@ -31,11 +32,17 @@ import type {
   AuthStateResponse,
   AuthUser,
   DatasetInspectorPayload,
+  FillBlankGradeResponse,
   MasteryOverviewResponse,
   McqGradeResponse,
   McqOptionKey,
   PlatformCapabilities,
   PublicClientConfig,
+  PythonGradeResponse,
+  PythonRevealResponse,
+  PythonRunResponse,
+  PythonRuntimeState,
+  PythonSelfCheckResponse,
   Question,
   QuestionSummary,
   SqlGradeResponse,
@@ -48,6 +55,8 @@ import type {
   TraceGradeResponse,
 } from '../../../shared/types';
 import type { PlatformClient } from '../api/platformClient';
+import { getSharedPythonRunner } from './browserPythonRunner';
+import type { PythonExecutorLike } from './browserPythonRunner';
 import { BrowserSqlRunner } from './browserSqlRunner';
 import type { BrowserGradeOutcome } from './browserSqlRunner';
 import { LocalProgressStore } from './localProgressStore';
@@ -95,7 +104,19 @@ function readStaticPublicConfig(): PublicClientConfig {
   const sponsorHeadline = env.VITE_AD_SPONSOR_HEADLINE?.trim() || null;
   const sponsorUrl = env.VITE_AD_SPONSOR_URL?.trim() || null;
 
+  const siteTitle = env.VITE_SITE_TITLE?.trim() || 'HKDSE ICT Studio';
+  const siteSubtitle = env.VITE_SITE_SUBTITLE?.trim() || '2025–2027 Syllabus';
+  const siteBrandMark = env.VITE_SITE_BRAND_MARK?.trim().slice(0, 6) || 'ICT';
+  const defaultTheme: 'light' | 'dark' =
+    env.VITE_DEFAULT_THEME?.trim().toLowerCase() === 'dark' ? 'dark' : 'light';
+
   return {
+    site: {
+      title: siteTitle,
+      subtitle: siteSubtitle,
+      brandMark: siteBrandMark,
+      defaultTheme,
+    },
     auth: {
       googleEnabled: false,
       googleConfigured: false,
@@ -138,6 +159,7 @@ export class StaticPlatformClient implements PlatformClient {
   private readonly publicConfig: PublicClientConfig;
   private readonly progressStore: LocalProgressStore;
   private readonly sqlRunner: StaticSqlExecutorLike;
+  private readonly pythonRunner: PythonExecutorLike;
   private readonly bundleLoader: () => Promise<StaticContentBundle>;
   private bundlePromise: Promise<StaticContentBundle> | null = null;
   private questionsByIdCache: Map<string, Question> | null = null;
@@ -147,18 +169,21 @@ export class StaticPlatformClient implements PlatformClient {
     publicConfig?: PublicClientConfig;
     progressStore?: LocalProgressStore;
     sqlRunner?: StaticSqlExecutorLike;
+    pythonRunner?: PythonExecutorLike;
     bundleLoader?: () => Promise<StaticContentBundle>;
   }) {
     const base = getBasePath();
     this.publicConfig = options?.publicConfig ?? readStaticPublicConfig();
     this.progressStore = options?.progressStore ?? new LocalProgressStore();
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
     this.sqlRunner =
       options?.sqlRunner ??
       new BrowserSqlRunner({
-        wasmUrl: new URL(`${base}sql-wasm-browser.wasm`, window.location.origin).toString(),
+        wasmUrl: new URL(`${base}sql-wasm-browser.wasm`, origin).toString(),
         timeoutMs: 1000,
         maxRows: 500,
       });
+    this.pythonRunner = options?.pythonRunner ?? getSharedPythonRunner();
     this.bundleLoader =
       options?.bundleLoader ??
       (async () => {
@@ -230,12 +255,14 @@ export class StaticPlatformClient implements PlatformClient {
     difficulty?: string;
     q?: string;
     includeDrafts?: boolean;
+    includeExtension?: boolean;
   }): Promise<{ questions: QuestionSummary[]; includeDrafts: boolean }> {
     const { bundle } = await this.getBundle();
     const stats = this.progressStore.getStatsMap();
     const questions = filterQuestionSummaries(bundle.questions, stats, {
       ...params,
       includeDrafts: false,
+      syllabusTree: bundle.syllabus,
     });
     return { questions, includeDrafts: false };
   }
@@ -403,10 +430,150 @@ export class StaticPlatformClient implements PlatformClient {
     };
   }
 
-  public async getMasteryOverview(): Promise<MasteryOverviewResponse> {
+  public async gradeFillBlank(
+    questionId: string,
+    answers: Record<string, string>,
+  ): Promise<FillBlankGradeResponse> {
+    const { questionsById } = await this.getBundle();
+    const q = questionsById.get(questionId);
+    if (!q || q.type !== 'fill_in_the_blank') {
+      throw new Error('Fill-in-the-blank question not found.');
+    }
+    const result = gradeFillInTheBlank(q, answers);
+    const attemptId = this.progressStore.recordAttempt({
+      questionId: q.id,
+      syllabusCode: q.syllabus,
+      questionType: 'fill_in_the_blank',
+      isCorrect: result.correct,
+      score: result.score,
+      maxScore: result.maxScore,
+    });
+    return { attemptId, ...result };
+  }
+
+  public getPythonRuntimeState(): PythonRuntimeState {
+    return this.pythonRunner.getState();
+  }
+
+  public subscribePythonRuntime(listener: (state: PythonRuntimeState) => void): () => void {
+    return this.pythonRunner.subscribe(listener);
+  }
+
+  public warmupPythonRuntime(): Promise<PythonRuntimeState> {
+    return this.pythonRunner.warmup();
+  }
+
+  public async runPython(questionId: string, code: string): Promise<PythonRunResponse> {
+    const { questionsById } = await this.getBundle();
+    const q = questionsById.get(questionId);
+    if (!q || q.type !== 'python_lab') {
+      throw new Error('Python Lab question not found.');
+    }
+    const visibleCases = q.test_cases.filter((tc) => !tc.hidden);
+    return this.pythonRunner.execute(code, visibleCases);
+  }
+
+  public async gradePython(
+    questionId: string,
+    code: string,
+    revealSolution = false,
+  ): Promise<PythonGradeResponse> {
+    const { questionsById } = await this.getBundle();
+    const q = questionsById.get(questionId);
+    if (!q || q.type !== 'python_lab') {
+      throw new Error('Python Lab question not found.');
+    }
+    const run = await this.pythonRunner.execute(code, q.test_cases);
+    const maxScore = Math.max(1, q.test_cases.length);
+    if (run.runtimeUnavailable) {
+      return {
+        attemptId: 0,
+        correct: false,
+        score: 0,
+        maxScore,
+        mode: 'pyodide',
+        stdout: '',
+        error: run.error,
+        runtimeUnavailable: true,
+        durationMs: 0,
+        testResults: [],
+      };
+    }
+
+    const passedCount = run.testResults.filter((r) => r.passed).length;
+    const allPassed = run.ok && !run.timedOut && passedCount === q.test_cases.length;
+    const attemptId = this.progressStore.recordAttempt({
+      questionId: q.id,
+      syllabusCode: q.syllabus,
+      questionType: 'python_lab',
+      isCorrect: allPassed,
+      score: passedCount,
+      maxScore,
+    });
+
+    const showModelSolution = allPassed || revealSolution;
+    return {
+      attemptId,
+      correct: allPassed,
+      score: passedCount,
+      maxScore,
+      mode: 'pyodide',
+      stdout: run.stdout,
+      error: run.error,
+      timedOut: run.timedOut,
+      durationMs: run.durationMs,
+      testResults: run.testResults,
+      referenceSolution: showModelSolution ? q.reference_solution : undefined,
+      explanation: showModelSolution ? q.explanation : undefined,
+    };
+  }
+
+  public async revealPython(questionId: string): Promise<PythonRevealResponse> {
+    const { questionsById } = await this.getBundle();
+    const q = questionsById.get(questionId);
+    if (!q || q.type !== 'python_lab') {
+      throw new Error('Python Lab question not found.');
+    }
+    return {
+      questionId: q.id,
+      reference_solution: q.reference_solution,
+      test_cases: q.test_cases,
+      explanation: q.explanation,
+    };
+  }
+
+  public async savePythonSelfCheck(body: {
+    questionId: string;
+    code: string;
+    isCorrect: boolean;
+  }): Promise<PythonSelfCheckResponse> {
+    const { questionsById } = await this.getBundle();
+    const q = questionsById.get(body.questionId);
+    if (!q || q.type !== 'python_lab') {
+      throw new Error('Python Lab question not found.');
+    }
+    const maxScore = Math.max(1, q.test_cases.length);
+    const score = body.isCorrect ? maxScore : 0;
+    const attemptId = this.progressStore.recordAttempt({
+      questionId: q.id,
+      syllabusCode: q.syllabus,
+      questionType: 'python_lab',
+      isCorrect: body.isCorrect,
+      score,
+      maxScore,
+    });
+    return {
+      attemptId,
+      isCorrect: body.isCorrect,
+      score,
+      maxScore,
+    };
+  }
+
+  public async getMasteryOverview(includeExtension = false): Promise<MasteryOverviewResponse> {
     const { bundle } = await this.getBundle();
     const stats = this.progressStore.getStatsMap();
-    return computeMasteryOverview(bundle.syllabus, bundle.questions, stats);
+    return computeMasteryOverview(bundle.syllabus, bundle.questions, stats, { includeExtension });
   }
 
   public async getTeacherProgress(): Promise<never> {

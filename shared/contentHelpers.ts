@@ -16,7 +16,9 @@
  * - Do not perform HTTP, SQLite, or localStorage I/O here.
  */
 
+import { resolveExtensionTierCodes } from './smartPractice.js';
 import type {
+  Difficulty,
   LearnerQuestionDetail,
   MasteryOverviewResponse,
   Question,
@@ -34,6 +36,9 @@ export interface QuestionFilterInput {
   difficulty?: string;
   q?: string;
   includeDrafts?: boolean;
+  /** When false, hides opt-in extension tiers (`default_included: false`, e.g., `extension_5star`) unless `difficulty` explicitly selects them. */
+  includeExtension?: boolean;
+  syllabusTree?: SyllabusTree | null;
 }
 
 export function stripMarkdownPreview(prompt: string): string {
@@ -103,6 +108,50 @@ export function toLearnerDetail(q: Question): LearnerQuestionDetail {
         prompt: q.prompt,
         marks: q.marks,
       };
+    case 'fill_in_the_blank':
+      return {
+        id: q.id,
+        syllabus: q.syllabus,
+        paper: q.paper,
+        type: 'fill_in_the_blank',
+        difficulty: q.difficulty,
+        status: q.status,
+        exam_languages: q.exam_languages,
+        prompt: q.prompt,
+        code: q.code,
+        hints: q.hints,
+        blanks: q.blanks.map((b) => ({
+          id: b.id,
+          label: b.label,
+          hint: b.hint,
+          case_sensitive: b.case_sensitive === true,
+          trim_whitespace: b.trim_whitespace !== false,
+        })),
+      };
+    case 'python_lab': {
+      const visibleTestCases = q.test_cases
+        .filter((tc) => !tc.hidden)
+        .map((tc) => ({
+          name: tc.name,
+          call: tc.call,
+          expected_return: tc.expected_return,
+        }));
+      return {
+        id: q.id,
+        syllabus: q.syllabus,
+        paper: q.paper,
+        type: 'python_lab',
+        difficulty: q.difficulty,
+        status: q.status,
+        exam_languages: q.exam_languages,
+        prompt: q.prompt,
+        starter_code: q.starter_code,
+        hints: q.hints,
+        visibleTestCases,
+        hiddenTestCount: q.test_cases.length - visibleTestCases.length,
+        totalTestCount: q.test_cases.length,
+      };
+    }
   }
 }
 
@@ -118,10 +167,15 @@ export function filterQuestionSummaries(
   const typeFilter = filters.type?.trim() ?? '';
   const difficultyFilter = filters.difficulty?.trim() ?? '';
   const searchFilter = filters.q?.trim().toLowerCase() ?? '';
+  const excludeExtension = filters.includeExtension === false && !difficultyFilter;
+  const extensionSet = excludeExtension
+    ? new Set<Difficulty>(resolveExtensionTierCodes(filters.syllabusTree))
+    : null;
 
   const filtered: QuestionSummary[] = [];
   for (const q of questions) {
     if (q.status === 'draft' && !includeDrafts) continue;
+    if (extensionSet && extensionSet.has(q.difficulty)) continue;
     if (moduleFilter && !q.syllabus.startsWith(`${moduleFilter}.`) && q.syllabus !== moduleFilter) {
       continue;
     }
@@ -163,8 +217,15 @@ export function computeMasteryOverview(
   syllabus: SyllabusTree,
   questions: readonly Question[],
   stats: ReadonlyMap<string, QuestionProgressSnapshot>,
+  options: { includeExtension?: boolean } = {},
 ): MasteryOverviewResponse {
-  const verifiedQuestions = questions.filter((q) => q.status === 'verified');
+  const includesExtension = options.includeExtension === true;
+  const extensionSet = new Set<Difficulty>(resolveExtensionTierCodes(syllabus));
+  const allVerified = questions.filter((q) => q.status === 'verified');
+  const extensionQuestionCount = allVerified.filter((q) => extensionSet.has(q.difficulty)).length;
+  const verifiedQuestions = includesExtension
+    ? allVerified
+    : allVerified.filter((q) => !extensionSet.has(q.difficulty));
   const topics: TopicMasteryMetric[] = [];
   let totalAttempted = 0;
   let totalMastered = 0;
@@ -211,6 +272,8 @@ export function computeMasteryOverview(
       masteredQuestions: totalMastered,
       overallMasteryPercent:
         totalQuestions > 0 ? Math.round((totalMastered / totalQuestions) * 100) : 0,
+      includesExtension,
+      extensionQuestionCount,
     },
   };
 }

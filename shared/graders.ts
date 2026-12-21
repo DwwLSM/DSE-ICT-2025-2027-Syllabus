@@ -17,6 +17,8 @@
  */
 
 import type {
+  FillBlankItemResult,
+  FillInTheBlankQuestion,
   McqOptionKey,
   McqQuestion,
   ShortStructuredQuestion,
@@ -163,5 +165,59 @@ export function evaluateStructuredSelfCheck(
     awardedMarks: capped,
     maxMarks: question.marks,
     isCorrect: capped >= Math.ceil(question.marks * 0.7),
+  };
+}
+
+export interface FillBlankGradeOutput {
+  correct: boolean;
+  score: number;
+  maxScore: number;
+  blankResults: FillBlankItemResult[];
+  explanation: string;
+}
+
+function normalizeBlankAnswer(
+  raw: string,
+  trimWhitespace: boolean,
+  caseSensitive: boolean,
+): string {
+  const trimmed = trimWhitespace ? raw.trim() : raw;
+  return caseSensitive ? trimmed : trimmed.toLowerCase();
+}
+
+export function gradeFillInTheBlank(
+  question: FillInTheBlankQuestion,
+  submittedAnswers: Record<string, string>,
+): FillBlankGradeOutput {
+  const blankResults: FillBlankItemResult[] = [];
+  let matchedCount = 0;
+
+  for (const spec of question.blanks) {
+    const trimWhitespace = spec.trim_whitespace !== false;
+    const caseSensitive = spec.case_sensitive === true;
+    const rawActual = typeof submittedAnswers[spec.id] === 'string' ? submittedAnswers[spec.id]! : '';
+    const normActual = normalizeBlankAnswer(rawActual, trimWhitespace, caseSensitive);
+
+    const matched = spec.accepted_answers.some(
+      (accepted) => normalizeBlankAnswer(accepted, trimWhitespace, caseSensitive) === normActual,
+    );
+    if (matched) matchedCount += 1;
+
+    blankResults.push({
+      id: spec.id,
+      label: spec.label,
+      actual: rawActual,
+      matched,
+      acceptedAnswers: spec.accepted_answers,
+    });
+  }
+
+  const total = Math.max(1, question.blanks.length);
+  return {
+    correct: matchedCount === question.blanks.length && question.blanks.length > 0,
+    score: matchedCount,
+    maxScore: total,
+    blankResults,
+    explanation: question.explanation,
   };
 }

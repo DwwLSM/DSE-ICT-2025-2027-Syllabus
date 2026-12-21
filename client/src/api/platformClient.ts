@@ -21,6 +21,7 @@ import type {
   ClassRecord,
   ContentStatusResponse,
   DatasetInspectorPayload,
+  FillBlankGradeResponse,
   LearnerQuestionDetail,
   MasteryOverviewResponse,
   McqGradeResponse,
@@ -28,6 +29,11 @@ import type {
   PlanTier,
   PlatformCapabilities,
   PublicClientConfig,
+  PythonGradeResponse,
+  PythonRevealResponse,
+  PythonRunResponse,
+  PythonRuntimeState,
+  PythonSelfCheckResponse,
   QuestionSummary,
   SqlGradeResponse,
   SqlRunResponse,
@@ -70,6 +76,7 @@ export interface PlatformClient {
     difficulty?: string;
     q?: string;
     includeDrafts?: boolean;
+    includeExtension?: boolean;
   }): Promise<{ questions: QuestionSummary[]; includeDrafts: boolean }>;
   getQuestionDetail(id: string): Promise<{
     question: LearnerQuestionDetail;
@@ -94,8 +101,28 @@ export interface PlatformClient {
     checkedIndices: number[];
     reflection: string;
   }): Promise<StructuredSelfCheckResponse>;
+  gradeFillBlank(
+    questionId: string,
+    answers: Record<string, string>,
+  ): Promise<FillBlankGradeResponse>;
 
-  getMasteryOverview(): Promise<MasteryOverviewResponse>;
+  getPythonRuntimeState(): PythonRuntimeState;
+  subscribePythonRuntime(listener: (state: PythonRuntimeState) => void): () => void;
+  warmupPythonRuntime(): Promise<PythonRuntimeState>;
+  runPython(questionId: string, code: string): Promise<PythonRunResponse>;
+  gradePython(
+    questionId: string,
+    code: string,
+    revealSolution?: boolean,
+  ): Promise<PythonGradeResponse>;
+  revealPython(questionId: string): Promise<PythonRevealResponse>;
+  savePythonSelfCheck(body: {
+    questionId: string;
+    code: string;
+    isCorrect: boolean;
+  }): Promise<PythonSelfCheckResponse>;
+
+  getMasteryOverview(includeExtension?: boolean): Promise<MasteryOverviewResponse>;
   getTeacherProgress(classCode?: string): Promise<{
     classes: ClassRecord[];
     moduleCodes: string[];

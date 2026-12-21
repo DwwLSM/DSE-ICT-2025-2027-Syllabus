@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Plus, Send, Trash2 } from 'lucide-react';
+import { formatDifficultyLabel } from '../../../shared/smartPractice.js';
 import type { LearnerQuestionDetail, TraceGradeResponse } from '../../../shared/types';
 import { api } from '../api/client';
 import { MarkdownView } from './MarkdownView';
@@ -66,7 +67,9 @@ export const TraceTableStudio: React.FC<TraceTableStudioProps> = ({
         <div className="chip-row">
           <span className="chip chip-accent">{question.syllabus}</span>
           <span className="chip">{question.paper}</span>
-          <span className="chip">{question.difficulty.replace('_', ' ')}</span>
+          <span className={`chip ${question.difficulty === 'extension_5star' ? 'chip-extension' : ''}`}>
+            {formatDifficultyLabel(question.difficulty)}
+          </span>
           <span className="chip">Trace Table Studio</span>
           {question.status === 'draft' && <span className="chip chip-warn">Draft Preview</span>}
         </div>

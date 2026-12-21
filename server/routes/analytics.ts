@@ -39,7 +39,8 @@ export function createAnalyticsRouter(contentManager: ContentManager, store: App
     const user = req.authUser!;
     const snap = contentManager.getSnapshot();
     const stats = store.getUserQuestionStats(user.id);
-    res.json(computeMasteryOverview(snap.syllabus, snap.questions, stats));
+    const includeExtension = String(req.query.includeExtension ?? '').toLowerCase() === 'true';
+    res.json(computeMasteryOverview(snap.syllabus, snap.questions, stats, { includeExtension }));
   });
 
   function buildModuleCounts(contentManagerRef: ContentManager): {

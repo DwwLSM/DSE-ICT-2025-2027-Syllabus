@@ -1,116 +1,144 @@
-version: "2025-2027"
-title: "HKDSE Information and Communication Technology (2025–2027)"
-authority: "CDC–HKEAA (2021 C&A Guide)"
-
+version: 2025-2027
+title: HKDSE Information and Communication Technology (2025–2027)
+authority: CDC–HKEAA (2021 C&A Guide)
 parts:
-  - code: P1
-    name: Compulsory Part
-    description: "Core ICT concepts, computer systems, networking, computational thinking, and social implications."
-    modules:
-      - code: C-A
-        name: Information Processing
-        topics:
-          - code: C-A.a
-            name: Introduction to Information Processing
-            summary: "Data vs information, IPO cycle, data collection, organisation, and information life cycle."
-          - code: C-A.b
-            name: Data Organisation and Data Control
-            summary: "Validation checks (range, type, length, format, presence, check digit), verification, and data hierarchy."
-          - code: C-A.c
-            name: Data Representation
-            summary: "Binary, denary, hexadecimal, two's complement, ASCII/Unicode, bitmap/vector graphics, audio and video."
-          - code: C-A.d
-            name: Use of Office Automation Software
-            summary: "Spreadsheets (formulas, lookups, pivot analysis, charts) and elementary relational database operations."
-
-      - code: C-B
-        name: Computer System Fundamentals
-        topics:
-          - code: C-B.a
-            name: Basic Machine Organisation
-            summary: "CPU components (ALU, CU, registers), fetch-decode-execute cycle, buses, RAM/ROM/cache, and secondary storage."
-          - code: C-B.b
-            name: System Software and Computer Systems
-            summary: "Operating systems, device drivers, utilities, memory/process management, and embedded/cloud systems."
-
-      - code: C-C
-        name: Internet and its Applications
-        topics:
-          - code: C-C.a
-            name: The Networking and Internet Basics
-            summary: "Network topologies, LAN/WAN, IP addressing, DNS, TCP/IP packet switching, routers, switches, and wireless standards."
-          - code: C-C.b
-            name: Internet Services and Applications
-            summary: "HTTP/HTTPS, email protocols, streaming, cloud computing models, and collaborative web services."
-          - code: C-C.c
-            name: Elementary Web Authoring
-            summary: "Semantic HTML structure, basic styling, accessibility, and multimedia integration."
-          - code: C-C.d
-            name: Information Security and Threats
-            summary: "Malware, phishing, authentication, symmetric/asymmetric encryption, digital certificates, and firewalls."
-
-      - code: C-D
-        name: Computational Thinking and Programming
-        topics:
-          - code: C-D.a
-            name: Problem-Formulation and Analysis
-            summary: "IPO analysis, decomposition, abstraction, pattern recognition, and modularity."
-          - code: C-D.b
-            name: Algorithm Design
-            summary: "Sequence, selection, single-level iteration, 1D arrays and strings (no nested loops in Compulsory Part)."
-          - code: C-D.c
-            name: Program Development and Implementation
-            summary: "Variables, data types, operators, subprograms/functions, parameter passing, and structured coding."
-          - code: C-D.d
-            name: Algorithm Testing and Debugging
-            summary: "Dry-run trace tables, test data design (normal, boundary, extreme, invalid), and logic error correction."
-
-      - code: C-E
-        name: Social Implications
-        topics:
-          - code: C-E.a
-            name: Equity of Access and Digital Divide
-            summary: "Digital inclusion, accessibility, open source, and socio-economic impacts of ICT."
-          - code: C-E.b
-            name: Intellectual Property and Privacy
-            summary: "Copyright, software licensing, Creative Commons, PDPO principles, and ethical data stewardship."
-          - code: C-E.c
-            name: Health, Ergonomics and Emerging Technologies
-            summary: "Workplace ergonomics, cyber wellness, AI ethics, automation, and sustainability."
-
-  - code: P2
-    name: Elective Part (Choose 2 of 3)
-    description: "In-depth specialisation across Databases, Web Application Development, and Algorithm & Programming."
-    modules:
-      - code: E-2A
-        name: Databases
-        topics:
-          - code: E-2A.a
-            name: Relational Model, ER Diagrams and Normalisation
-            summary: "Primary/foreign keys, cardinality, ER modelling, 1NF/2NF/3NF normalisation, and controlled denormalisation."
-          - code: E-2A.b
-            name: Structured Query Language (SQL)
-            summary: "SELECT, JOIN (up to 3 tables), GROUP BY/HAVING, 1-level subqueries, views, and DML (INSERT/UPDATE/DELETE)."
-          - code: E-2A.c
-            name: Database Design and Administration
-            summary: "Referential integrity, indexing trade-offs, backup/recovery, concurrency, and access control."
-
-      - code: E-2B
-        name: Web Application Development
-        topics:
-          - code: E-2B.a
-            name: Web Architecture and Protocols
-            summary: "HTTP request/response lifecycle, status codes, ports, MIME types, server configuration, and file permissions."
-          - code: E-2B.b
-            name: Client-Side and Server-Side Web Development
-            summary: "HTML forms, CSS layout, JavaScript DOM/validation, PHP server processing, cookies, and sessions."
-
-      - code: E-2C
-        name: Algorithm and Programming
-        topics:
-          - code: E-2C.a
-            name: Searching, Sorting and Nested Iterations
-            summary: "Linear/binary search, bubble/insertion/selection sort, 2D arrays, and nested loop complexity."
-          - code: E-2C.b
-            name: Data Structures, File I/O and Event-Driven Programming
-            summary: "Array-based linked lists, stacks, queues, text file I/O, and event handlers."
+- code: P1
+  name: Compulsory Part
+  description: Core ICT concepts, computer systems, networking, computational thinking, and social implications.
+  modules:
+  - code: C-A
+    name: Information Processing
+    topics:
+    - code: C-A.a
+      name: Introduction to Information Processing
+      summary: Data vs information, IPO cycle, data collection, organisation, and information life cycle.
+    - code: C-A.b
+      name: Data Organisation and Data Control
+      summary: Validation checks (range, type, length, format, presence, check digit), verification, and
+        data hierarchy.
+    - code: C-A.c
+      name: Data Representation
+      summary: Binary, denary, hexadecimal, two's complement, ASCII/Unicode, bitmap/vector graphics, audio
+        and video.
+    - code: C-A.d
+      name: Use of Office Automation Software
+      summary: Spreadsheets (formulas, lookups, pivot analysis, charts) and elementary relational database
+        operations.
+  - code: C-B
+    name: Computer System Fundamentals
+    topics:
+    - code: C-B.a
+      name: Basic Machine Organisation
+      summary: CPU components (ALU, CU, registers), fetch-decode-execute cycle, buses, RAM/ROM/cache,
+        and secondary storage.
+    - code: C-B.b
+      name: System Software and Computer Systems
+      summary: Operating systems, device drivers, utilities, memory/process management, and embedded/cloud
+        systems.
+  - code: C-C
+    name: Internet and its Applications
+    topics:
+    - code: C-C.a
+      name: The Networking and Internet Basics
+      summary: Network topologies, LAN/WAN, IP addressing, DNS, TCP/IP packet switching, routers, switches,
+        and wireless standards.
+    - code: C-C.b
+      name: Internet Services and Applications
+      summary: HTTP/HTTPS, email protocols, streaming, cloud computing models, and collaborative web services.
+    - code: C-C.c
+      name: Elementary Web Authoring
+      summary: Semantic HTML structure, basic styling, accessibility, and multimedia integration.
+    - code: C-C.d
+      name: Information Security and Threats
+      summary: Malware, phishing, authentication, symmetric/asymmetric encryption, digital certificates,
+        and firewalls.
+  - code: C-D
+    name: Computational Thinking and Programming
+    topics:
+    - code: C-D.a
+      name: Problem-Formulation and Analysis
+      summary: IPO analysis, decomposition, abstraction, pattern recognition, and modularity.
+    - code: C-D.b
+      name: Algorithm Design
+      summary: Sequence, selection, single-level iteration, 1D arrays and strings (no nested loops in
+        Compulsory Part).
+    - code: C-D.c
+      name: Program Development and Implementation
+      summary: Variables, data types, operators, subprograms/functions, parameter passing, and structured
+        coding.
+    - code: C-D.d
+      name: Algorithm Testing and Debugging
+      summary: Dry-run trace tables, test data design (normal, boundary, extreme, invalid), and logic
+        error correction.
+  - code: C-E
+    name: Social Implications
+    topics:
+    - code: C-E.a
+      name: Equity of Access and Digital Divide
+      summary: Digital inclusion, accessibility, open source, and socio-economic impacts of ICT.
+    - code: C-E.b
+      name: Intellectual Property and Privacy
+      summary: Copyright, software licensing, Creative Commons, PDPO principles, and ethical data stewardship.
+    - code: C-E.c
+      name: Health, Ergonomics and Emerging Technologies
+      summary: Workplace ergonomics, cyber wellness, AI ethics, automation, and sustainability.
+  default_selected: true
+- code: P2
+  name: Elective Part (Choose 2 of 3)
+  description: In-depth specialisation across Databases, Web Application Development, and Algorithm &
+    Programming.
+  modules:
+  - code: E-2A
+    name: Databases
+    topics:
+    - code: E-2A.a
+      name: Relational Model, ER Diagrams and Normalisation
+      summary: Primary/foreign keys, cardinality, ER modelling, 1NF/2NF/3NF normalisation, and controlled
+        denormalisation.
+    - code: E-2A.b
+      name: Structured Query Language (SQL)
+      summary: SELECT, JOIN (up to 3 tables), GROUP BY/HAVING, 1-level subqueries, views, and DML (INSERT/UPDATE/DELETE).
+    - code: E-2A.c
+      name: Database Design and Administration
+      summary: Referential integrity, indexing trade-offs, backup/recovery, concurrency, and access control.
+  - code: E-2B
+    name: Web Application Development
+    topics:
+    - code: E-2B.a
+      name: Web Architecture and Protocols
+      summary: HTTP request/response lifecycle, status codes, ports, MIME types, server configuration,
+        and file permissions.
+    - code: E-2B.b
+      name: Client-Side and Server-Side Web Development
+      summary: HTML forms, CSS layout, JavaScript DOM/validation, PHP server processing, cookies, and
+        sessions.
+  - code: E-2C
+    name: Algorithm and Programming
+    topics:
+    - code: E-2C.a
+      name: Searching, Sorting and Nested Iterations
+      summary: Linear/binary search, bubble/insertion/selection sort, 2D arrays, and nested loop complexity.
+    - code: E-2C.b
+      name: Data Structures, File I/O and Event-Driven Programming
+      summary: Array-based linked lists, stacks, queues, text file I/O, and event handlers.
+  default_selected: false
+schema_version: '3.0'
+difficulty_tiers:
+- code: foundation
+  label: Foundation
+  description: Core syllabus definitions, straightforward recall, and single-step operations.
+  default_included: true
+- code: dse_standard
+  label: DSE Standard
+  description: Authentic HKDSE Paper 1 / Paper 2 standard difficulty and multi-step applications.
+  default_included: true
+- code: challenge
+  label: Challenge
+  description: High-discrimination HKDSE Level 5 / 5* questions integrating multiple concepts or edge
+    cases.
+  default_included: true
+- code: extension_5star
+  label: 5** Extension
+  description: 'Optional stretch questions for 5** aspirants: self-contained novel/extended concepts,
+    deep trade-off analysis, and long-form server-side coding tasks.'
+  default_included: false

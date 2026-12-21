@@ -4,6 +4,7 @@ import type {
   ClassRecord,
   ContentStatusResponse,
   DatasetInspectorPayload,
+  FillBlankGradeResponse,
   LearnerQuestionDetail,
   MasteryOverviewResponse,
   McqGradeResponse,
@@ -11,6 +12,12 @@ import type {
   PlanTier,
   PlatformCapabilities,
   PublicClientConfig,
+  PythonGradeResponse,
+  PythonRevealResponse,
+  PythonRunResponse,
+  PythonRuntimeState,
+  PythonSelfCheckResponse,
+  PythonTestCase,
   QuestionSummary,
   SqlGradeResponse,
   SqlRunResponse,
@@ -21,6 +28,7 @@ import type {
   TraceGradeResponse,
   UserRole,
 } from '../../../shared/types';
+import { getSharedPythonRunner } from '../runtime/browserPythonRunner';
 import { StaticPlatformClient } from '../runtime/staticClient';
 import type { PlatformClient } from './platformClient';
 
@@ -133,6 +141,7 @@ const httpPlatformClient: PlatformClient = {
     difficulty?: string;
     q?: string;
     includeDrafts?: boolean;
+    includeExtension?: boolean;
   }) => {
     const qs = new URLSearchParams();
     if (params.module) qs.set('module', params.module);
@@ -142,6 +151,8 @@ const httpPlatformClient: PlatformClient = {
     if (params.difficulty) qs.set('difficulty', params.difficulty);
     if (params.q) qs.set('q', params.q);
     if (params.includeDrafts) qs.set('includeDrafts', 'true');
+    if (params.includeExtension === false) qs.set('includeExtension', 'false');
+    if (params.includeExtension === true) qs.set('includeExtension', 'true');
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return requestJson<{ questions: QuestionSummary[]; includeDrafts: boolean }>(
       `/api/content/questions${suffix}`,
@@ -204,7 +215,138 @@ const httpPlatformClient: PlatformClient = {
       body: JSON.stringify(body),
     }),
 
-  getMasteryOverview: () => requestJson<MasteryOverviewResponse>('/api/analytics/mastery'),
+  gradeFillBlank: (questionId: string, answers: Record<string, string>) =>
+    requestJson<FillBlankGradeResponse>('/api/practice/fill-blank/grade', {
+      method: 'POST',
+      body: JSON.stringify({ questionId, answers }),
+    }),
+
+  getPythonRuntimeState: (): PythonRuntimeState => getSharedPythonRunner().getState(),
+
+  subscribePythonRuntime: (listener: (state: PythonRuntimeState) => void) =>
+    getSharedPythonRunner().subscribe(listener),
+
+  warmupPythonRuntime: () => getSharedPythonRunner().warmup(),
+
+  runPython: async (questionId: string, code: string): Promise<PythonRunResponse> => {
+    const harness = await requestJson<{ questionId: string; test_cases: PythonTestCase[] }>(
+      '/api/practice/python/harness',
+      {
+        method: 'POST',
+        body: JSON.stringify({ questionId }),
+      },
+    );
+    const visibleCases = harness.test_cases.filter((tc) => !tc.hidden);
+    return getSharedPythonRunner().execute(code, visibleCases);
+  },
+
+  gradePython: async (
+    questionId: string,
+    code: string,
+    revealSolution = false,
+  ): Promise<PythonGradeResponse> => {
+    const harness = await requestJson<{ questionId: string; test_cases: PythonTestCase[] }>(
+      '/api/practice/python/harness',
+      {
+        method: 'POST',
+        body: JSON.stringify({ questionId }),
+      },
+    );
+    const run = await getSharedPythonRunner().execute(code, harness.test_cases);
+    if (run.runtimeUnavailable) {
+      return {
+        attemptId: 0,
+        correct: false,
+        score: 0,
+        maxScore: Math.max(1, harness.test_cases.length),
+        mode: 'pyodide',
+        stdout: '',
+        error: run.error,
+        runtimeUnavailable: true,
+        durationMs: 0,
+        testResults: [],
+      };
+    }
+
+    const passedCount = run.testResults.filter((r) => r.passed).length;
+    const totalCount = Math.max(1, harness.test_cases.length);
+    const allPassed = run.ok && !run.timedOut && passedCount === harness.test_cases.length;
+
+    const saved = await requestJson<{
+      attemptId: number;
+      correct: boolean;
+      score: number;
+      maxScore: number;
+      mode: 'pyodide' | 'self_check';
+      referenceSolution?: string;
+      explanation?: string;
+    }>('/api/practice/python/record', {
+      method: 'POST',
+      body: JSON.stringify({
+        questionId,
+        code,
+        mode: 'pyodide',
+        passedCount,
+        totalCount,
+        isCorrect: allPassed,
+        revealSolution,
+      }),
+    });
+
+    return {
+      attemptId: saved.attemptId,
+      correct: saved.correct,
+      score: saved.score,
+      maxScore: saved.maxScore,
+      mode: 'pyodide',
+      stdout: run.stdout,
+      error: run.error,
+      timedOut: run.timedOut,
+      durationMs: run.durationMs,
+      testResults: run.testResults,
+      referenceSolution: saved.referenceSolution,
+      explanation: saved.explanation,
+    };
+  },
+
+  revealPython: (questionId: string) =>
+    requestJson<PythonRevealResponse>('/api/practice/python/reveal', {
+      method: 'POST',
+      body: JSON.stringify({ questionId }),
+    }),
+
+  savePythonSelfCheck: async (body: {
+    questionId: string;
+    code: string;
+    isCorrect: boolean;
+  }): Promise<PythonSelfCheckResponse> => {
+    const saved = await requestJson<{
+      attemptId: number;
+      correct: boolean;
+      score: number;
+      maxScore: number;
+    }>('/api/practice/python/record', {
+      method: 'POST',
+      body: JSON.stringify({
+        questionId: body.questionId,
+        code: body.code,
+        mode: 'self_check',
+        isCorrect: body.isCorrect,
+        revealSolution: true,
+      }),
+    });
+    return {
+      attemptId: saved.attemptId,
+      isCorrect: saved.correct,
+      score: saved.score,
+      maxScore: saved.maxScore,
+    };
+  },
+
+  getMasteryOverview: (includeExtension = false) =>
+    requestJson<MasteryOverviewResponse>(
+      `/api/analytics/mastery${includeExtension ? '?includeExtension=true' : ''}`,
+    ),
 
   getTeacherProgress: (classCode?: string) => {
     const suffix = classCode ? `?classCode=${encodeURIComponent(classCode)}` : '';

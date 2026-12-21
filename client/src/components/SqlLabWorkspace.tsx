@@ -12,6 +12,7 @@ import {
   Play,
   Send,
 } from 'lucide-react';
+import { formatDifficultyLabel } from '../../../shared/smartPractice.js';
 import type {
   DatasetInspectorPayload,
   LearnerQuestionDetail,
@@ -260,7 +261,9 @@ export const SqlLabWorkspace: React.FC<SqlLabWorkspaceProps> = ({
               )}
               <span className="chip chip-accent">{question.syllabus}</span>
               <span className="chip">{question.paper}</span>
-              <span className="chip">{question.difficulty.replace('_', ' ')}</span>
+              <span className={`chip ${question.difficulty === 'extension_5star' ? 'chip-extension' : ''}`}>
+                {formatDifficultyLabel(question.difficulty)}
+              </span>
               {question.status === 'draft' && <span className="chip chip-warn">Draft Preview</span>}
               {question.grading.order_matters && <span className="chip">Order checked</span>}
               {question.grading.check_column_names && <span className="chip">Column names checked</span>}
