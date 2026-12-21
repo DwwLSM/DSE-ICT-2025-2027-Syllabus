@@ -993,6 +993,94 @@ pre {
   background: var(--pass-bg);
 }
 
+/* Fill-in-the-Blank Studio */
+.fitb-code-box {
+  line-height: 1.85;
+}
+
+.fitb-code-pill {
+  display: inline-block;
+  padding: 0 7px;
+  margin: 0 2px;
+  border-radius: 5px;
+  border: 1px dashed var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+  font-size: 0.94em;
+}
+
+.fitb-code-pill.filled {
+  border-style: solid;
+}
+
+.fitb-code-pill.pass {
+  border-style: solid;
+  border-color: var(--pass);
+  background: var(--pass-bg);
+  color: var(--pass);
+}
+
+.fitb-code-pill.fail {
+  border-style: solid;
+  border-color: var(--fail);
+  background: var(--fail-bg);
+  color: var(--fail);
+}
+
+.fitb-inputs-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fitb-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+}
+
+.fitb-num-badge {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.fitb-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fitb-input {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+}
+
+.fitb-status-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.fitb-accepted-line {
+  font-size: 12.5px;
+  color: var(--fail);
+}
+
+.fitb-accepted-line code {
+  font-family: var(--font-mono);
+  background: var(--surface);
+  border: 1px solid var(--fail-border);
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: var(--ink);
+}
+
 /* Mastery Heatmap */
 .heatmap-grid {
   display: grid;

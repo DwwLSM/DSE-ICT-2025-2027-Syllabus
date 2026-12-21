@@ -18,7 +18,12 @@
  */
 
 export type PaperCode = 'P1A' | 'P1B' | 'P2A' | 'P2B' | 'P2C';
-export type QuestionType = 'mcq' | 'sql_lab' | 'trace_table' | 'short_structured';
+export type QuestionType =
+  | 'mcq'
+  | 'sql_lab'
+  | 'trace_table'
+  | 'short_structured'
+  | 'fill_in_the_blank';
 export type Difficulty = 'foundation' | 'dse_standard' | 'challenge';
 export type QuestionStatus = 'draft' | 'verified';
 export type McqOptionKey = 'A' | 'B' | 'C' | 'D';
@@ -36,13 +41,16 @@ export interface SyllabusTopic {
 export interface SyllabusModule {
   code: string;
   name: string;
+  icon?: string;
+  default_selected?: boolean;
   topics: SyllabusTopic[];
 }
 
 export interface SyllabusPart {
-  code: 'P1' | 'P2';
+  code: 'P1' | 'P2' | string;
   name: string;
   description: string;
+  default_selected?: boolean;
   modules: SyllabusModule[];
 }
 
@@ -108,11 +116,29 @@ export interface ShortStructuredQuestion extends QuestionBase {
   common_pitfalls?: string[];
 }
 
+export interface FillBlankSpec {
+  id: string;
+  label?: string;
+  accepted_answers: string[];
+  case_sensitive?: boolean;
+  trim_whitespace?: boolean;
+  hint?: string;
+}
+
+export interface FillInTheBlankQuestion extends QuestionBase {
+  type: 'fill_in_the_blank';
+  code?: string;
+  blanks: FillBlankSpec[];
+  hints?: string[];
+  explanation: string;
+}
+
 export type Question =
   | McqQuestion
   | SqlLabQuestion
   | TraceTableQuestion
-  | ShortStructuredQuestion;
+  | ShortStructuredQuestion
+  | FillInTheBlankQuestion;
 
 /** Question summary for sidebar/catalog browsing */
 export interface QuestionSummary {
@@ -132,6 +158,14 @@ export interface QuestionSummary {
   lastAttemptAt?: string | null;
 }
 
+export interface LearnerFillBlankSpec {
+  id: string;
+  label?: string;
+  hint?: string;
+  case_sensitive: boolean;
+  trim_whitespace: boolean;
+}
+
 /** Question detail returned to learner workspace (answer keys withheld until graded/revealed) */
 export type LearnerQuestionDetail =
   | Omit<McqQuestion, 'answer' | 'explanation' | 'distractor_notes'>
@@ -145,7 +179,10 @@ export type LearnerQuestionDetail =
   | (Omit<TraceTableQuestion, 'expected_rows' | 'explanation'> & {
       expected_row_count: number;
     })
-  | Omit<ShortStructuredQuestion, 'marking_scheme' | 'sample_answer' | 'common_pitfalls'>;
+  | Omit<ShortStructuredQuestion, 'marking_scheme' | 'sample_answer' | 'common_pitfalls'>
+  | (Omit<FillInTheBlankQuestion, 'blanks' | 'explanation'> & {
+      blanks: LearnerFillBlankSpec[];
+    });
 
 export type SqlCellValue = string | number | null;
 
@@ -251,6 +288,23 @@ export interface StructuredSelfCheckResponse {
   isCorrect: boolean;
 }
 
+export interface FillBlankItemResult {
+  id: string;
+  label?: string;
+  actual: string;
+  matched: boolean;
+  acceptedAnswers: string[];
+}
+
+export interface FillBlankGradeResponse {
+  attemptId: number;
+  correct: boolean;
+  score: number;
+  maxScore: number;
+  blankResults: FillBlankItemResult[];
+  explanation: string;
+}
+
 export interface DatasetTableSchema {
   name: string;
   columns: Array<{
@@ -304,7 +358,15 @@ export interface PublicAdConfig {
   sponsor: PublicAdSponsorConfig | null;
 }
 
+export interface PublicSiteConfig {
+  title: string;
+  subtitle: string;
+  brandMark: string;
+  defaultTheme: 'light' | 'dark';
+}
+
 export interface PublicClientConfig {
+  site: PublicSiteConfig;
   auth: {
     googleEnabled: boolean;
     googleConfigured: boolean;

@@ -103,6 +103,26 @@ export function toLearnerDetail(q: Question): LearnerQuestionDetail {
         prompt: q.prompt,
         marks: q.marks,
       };
+    case 'fill_in_the_blank':
+      return {
+        id: q.id,
+        syllabus: q.syllabus,
+        paper: q.paper,
+        type: 'fill_in_the_blank',
+        difficulty: q.difficulty,
+        status: q.status,
+        exam_languages: q.exam_languages,
+        prompt: q.prompt,
+        code: q.code,
+        hints: q.hints,
+        blanks: q.blanks.map((b) => ({
+          id: b.id,
+          label: b.label,
+          hint: b.hint,
+          case_sensitive: b.case_sensitive === true,
+          trim_whitespace: b.trim_whitespace !== false,
+        })),
+      };
   }
 }
 

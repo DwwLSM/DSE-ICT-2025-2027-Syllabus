@@ -20,7 +20,7 @@
  * - Do not leak `draft` questions into randomized student sessions.
  */
 
-import type { Difficulty, QuestionSummary, QuestionType } from './types.js';
+import type { Difficulty, QuestionSummary, QuestionType, SyllabusTree } from './types.js';
 
 export interface SmartPracticeScope {
   /** Empty array means ALL modules (entire verified question bank) */
@@ -67,6 +67,42 @@ export interface SmartSelectionOptions {
 export function extractModuleCode(syllabusCode: string): string {
   const dot = syllabusCode.indexOf('.');
   return dot > 0 ? syllabusCode.slice(0, dot) : syllabusCode;
+}
+
+/**
+ * Resolves the declarative default practice scope from `syllabus.yaml`.
+ * A module is default-selected if `module.default_selected === true`, OR if its
+ * parent part declares `default_selected: true` and the module does not explicitly
+ * opt out (`default_selected: false`).
+ * Falls back cleanly to `{ modules: [] }` (All Modules) when no defaults are declared
+ * or when every module in the syllabus is selected.
+ */
+export function resolveDefaultScopeFromSyllabus(
+  syllabus: SyllabusTree | null | undefined,
+): SmartPracticeScope {
+  if (!syllabus || !Array.isArray(syllabus.parts)) {
+    return { modules: [] };
+  }
+
+  const allModuleCodes: string[] = [];
+  const defaultModuleCodes: string[] = [];
+
+  for (const part of syllabus.parts) {
+    const partDefault = part.default_selected === true;
+    for (const mod of part.modules) {
+      allModuleCodes.push(mod.code);
+      const isSelected =
+        mod.default_selected === true || (partDefault && mod.default_selected !== false);
+      if (isSelected) {
+        defaultModuleCodes.push(mod.code);
+      }
+    }
+  }
+
+  if (defaultModuleCodes.length === 0 || defaultModuleCodes.length === allModuleCodes.length) {
+    return { modules: [] };
+  }
+  return { modules: defaultModuleCodes.sort() };
 }
 
 export function filterQuestionsBySmartScope(

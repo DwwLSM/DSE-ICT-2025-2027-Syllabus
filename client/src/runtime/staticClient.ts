@@ -23,6 +23,7 @@ import {
 } from '../../../shared/contentHelpers.js';
 import {
   evaluateStructuredSelfCheck,
+  gradeFillInTheBlank,
   gradeMcq,
   gradeTraceTable,
 } from '../../../shared/graders.js';
@@ -31,6 +32,7 @@ import type {
   AuthStateResponse,
   AuthUser,
   DatasetInspectorPayload,
+  FillBlankGradeResponse,
   MasteryOverviewResponse,
   McqGradeResponse,
   McqOptionKey,
@@ -95,7 +97,19 @@ function readStaticPublicConfig(): PublicClientConfig {
   const sponsorHeadline = env.VITE_AD_SPONSOR_HEADLINE?.trim() || null;
   const sponsorUrl = env.VITE_AD_SPONSOR_URL?.trim() || null;
 
+  const siteTitle = env.VITE_SITE_TITLE?.trim() || 'HKDSE ICT Studio';
+  const siteSubtitle = env.VITE_SITE_SUBTITLE?.trim() || '2025–2027 Syllabus';
+  const siteBrandMark = env.VITE_SITE_BRAND_MARK?.trim().slice(0, 6) || 'ICT';
+  const defaultTheme: 'light' | 'dark' =
+    env.VITE_DEFAULT_THEME?.trim().toLowerCase() === 'dark' ? 'dark' : 'light';
+
   return {
+    site: {
+      title: siteTitle,
+      subtitle: siteSubtitle,
+      brandMark: siteBrandMark,
+      defaultTheme,
+    },
     auth: {
       googleEnabled: false,
       googleConfigured: false,
@@ -152,10 +166,11 @@ export class StaticPlatformClient implements PlatformClient {
     const base = getBasePath();
     this.publicConfig = options?.publicConfig ?? readStaticPublicConfig();
     this.progressStore = options?.progressStore ?? new LocalProgressStore();
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
     this.sqlRunner =
       options?.sqlRunner ??
       new BrowserSqlRunner({
-        wasmUrl: new URL(`${base}sql-wasm-browser.wasm`, window.location.origin).toString(),
+        wasmUrl: new URL(`${base}sql-wasm-browser.wasm`, origin).toString(),
         timeoutMs: 1000,
         maxRows: 500,
       });
@@ -401,6 +416,27 @@ export class StaticPlatformClient implements PlatformClient {
       maxMarks: evaluated.maxMarks,
       isCorrect: evaluated.isCorrect,
     };
+  }
+
+  public async gradeFillBlank(
+    questionId: string,
+    answers: Record<string, string>,
+  ): Promise<FillBlankGradeResponse> {
+    const { questionsById } = await this.getBundle();
+    const q = questionsById.get(questionId);
+    if (!q || q.type !== 'fill_in_the_blank') {
+      throw new Error('Fill-in-the-blank question not found.');
+    }
+    const result = gradeFillInTheBlank(q, answers);
+    const attemptId = this.progressStore.recordAttempt({
+      questionId: q.id,
+      syllabusCode: q.syllabus,
+      questionType: 'fill_in_the_blank',
+      isCorrect: result.correct,
+      score: result.score,
+      maxScore: result.maxScore,
+    });
+    return { attemptId, ...result };
   }
 
   public async getMasteryOverview(): Promise<MasteryOverviewResponse> {

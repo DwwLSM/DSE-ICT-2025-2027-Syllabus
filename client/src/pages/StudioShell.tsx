@@ -17,6 +17,7 @@ import {
 import {
   computeScopeStats,
   filterQuestionsBySmartScope,
+  resolveDefaultScopeFromSyllabus,
   selectNextSmartQuestion,
 } from '../../../shared/smartPractice.js';
 import type {
@@ -38,6 +39,7 @@ import {
   CourseSelectionHub,
   FocusedSessionBar,
 } from '../components/CourseSelectionHub';
+import { FillInBlankWorkspace } from '../components/FillInBlankWorkspace';
 import { MasteryHeatmap } from '../components/MasteryHeatmap';
 import { McqWorkspace } from '../components/McqWorkspace';
 import { SqlLabWorkspace } from '../components/SqlLabWorkspace';
@@ -49,10 +51,10 @@ type ActiveTab = 'courses' | 'practice' | 'mastery' | 'teacher' | 'admin';
 
 const SMART_SCOPE_STORAGE_KEY = 'dse-ict-smart-scope-v1';
 
-function loadSavedSmartScope(): SmartPracticeScope {
+function loadSavedSmartScope(): SmartPracticeScope | null {
   try {
     const raw = window.localStorage.getItem(SMART_SCOPE_STORAGE_KEY);
-    if (!raw) return { modules: [] };
+    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SmartPracticeScope>;
     return {
       modules: Array.isArray(parsed.modules)
@@ -65,7 +67,7 @@ function loadSavedSmartScope(): SmartPracticeScope {
           : undefined,
     };
   } catch {
-    return { modules: [] };
+    return null;
   }
 }
 
@@ -92,6 +94,7 @@ const TYPE_LABELS: Record<string, string> = {
   sql_lab: 'SQL Lab',
   trace_table: 'Trace Table',
   short_structured: 'Structured',
+  fill_in_the_blank: 'Fill Blank',
 };
 
 export const StudioShell: React.FC<StudioShellProps> = ({
@@ -117,7 +120,11 @@ export const StudioShell: React.FC<StudioShellProps> = ({
 
   // Step 1 (hub) vs Step 2 (focused smart session) inside Courses tab
   const [courseStep, setCourseStep] = useState<'hub' | 'session'>('hub');
-  const [smartScope, setSmartScope] = useState<SmartPracticeScope>(() => loadSavedSmartScope());
+  const savedScopeRef = useRef<SmartPracticeScope | null>(loadSavedSmartScope());
+  const defaultScopeAppliedRef = useRef<boolean>(savedScopeRef.current !== null);
+  const [smartScope, setSmartScope] = useState<SmartPracticeScope>(
+    () => savedScopeRef.current ?? { modules: [] },
+  );
   const [courseQuestionId, setCourseQuestionId] = useState<string | null>(null);
   const [courseQuestion, setCourseQuestion] = useState<LearnerQuestionDetail | null>(null);
   const [smartPool, setSmartPool] = useState<SmartSelectionPool>('empty');
@@ -144,18 +151,24 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const isAdmin = capabilities.supportsAdminConsole && user.role === 'admin';
   const showSideRails = shouldRenderAdSlots(publicConfig?.ads, user);
 
-  useEffect(() => {
+  const updateSmartScope = useCallback((next: SmartPracticeScope) => {
+    defaultScopeAppliedRef.current = true;
+    setSmartScope(next);
     try {
-      window.localStorage.setItem(SMART_SCOPE_STORAGE_KEY, JSON.stringify(smartScope));
+      window.localStorage.setItem(SMART_SCOPE_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // ignore storage quota
     }
-  }, [smartScope]);
+  }, []);
 
   const loadSyllabus = useCallback(async () => {
     try {
       const res = await api.getSyllabus();
       setSyllabus(res.syllabus);
+      if (!defaultScopeAppliedRef.current) {
+        defaultScopeAppliedRef.current = true;
+        setSmartScope(resolveDefaultScopeFromSyllabus(res.syllabus));
+      }
     } catch {
       // handled silently
     }
@@ -214,7 +227,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const handleStartCoursePractice = useCallback(
     (overrideScope?: SmartPracticeScope) => {
       const activeScope = overrideScope ?? smartScope;
-      if (overrideScope) setSmartScope(overrideScope);
+      if (overrideScope) updateSmartScope(overrideScope);
       const result = selectNextSmartQuestion(allVerifiedQuestions, activeScope, {
         excludeQuestionId: null,
       });
@@ -225,7 +238,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
       setCourseStep('session');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [allVerifiedQuestions, smartScope],
+    [allVerifiedQuestions, smartScope, updateSmartScope],
   );
 
   const handleDrawNextCourseQuestion = useCallback(() => {
@@ -347,17 +360,26 @@ export const StudioShell: React.FC<StudioShellProps> = ({
     if (question.type === 'trace_table') {
       return <TraceTableStudio question={question} onProgressUpdated={handleProgressUpdated} />;
     }
+    if (question.type === 'fill_in_the_blank') {
+      return (
+        <FillInBlankWorkspace question={question} onProgressUpdated={handleProgressUpdated} />
+      );
+    }
     return <StructuredSelfCheck question={question} onProgressUpdated={handleProgressUpdated} />;
   };
+
+  const siteTitle = publicConfig?.site.title ?? 'HKDSE ICT Studio';
+  const siteSubtitle = publicConfig?.site.subtitle ?? '2025–2027 Syllabus';
+  const siteBrandMark = publicConfig?.site.brandMark ?? 'ICT';
 
   return (
     <div className="studio-shell-root">
       <header className="studio-header">
         <div className="brand">
-          <span className="brand-mark">ICT</span>
+          <span className="brand-mark">{siteBrandMark}</span>
           <div>
-            <span>HKDSE ICT Studio</span>
-            <span className="brand-sub">2025–2027 Syllabus</span>
+            <span>{siteTitle}</span>
+            <span className="brand-sub">{siteSubtitle}</span>
           </div>
         </div>
 
@@ -466,7 +488,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                 allVerifiedQuestions={allVerifiedQuestions}
                 scope={smartScope}
                 scopeStats={smartStats}
-                onChangeScope={setSmartScope}
+                onChangeScope={updateSmartScope}
                 onStartPractice={handleStartCoursePractice}
               />
             ) : (
@@ -569,6 +591,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                       <option value="sql_lab">SQL Lab</option>
                       <option value="mcq">MCQ</option>
                       <option value="trace_table">Trace Table</option>
+                      <option value="fill_in_the_blank">Fill-in-the-Blank</option>
                       <option value="short_structured">Structured</option>
                     </select>
 
@@ -730,7 +753,9 @@ export const StudioShell: React.FC<StudioShellProps> = ({
           )}
 
           <footer className="studio-footer">
-            <span>HKDSE ICT (2025–2027) Interactive Learning &amp; SQL Studio</span>
+            <span>
+              {siteTitle} · {siteSubtitle}
+            </span>
             <button type="button" className="ad-subtle-link" onClick={onOpenPrivacy}>
               About, Privacy Policy &amp; Cookies
             </button>

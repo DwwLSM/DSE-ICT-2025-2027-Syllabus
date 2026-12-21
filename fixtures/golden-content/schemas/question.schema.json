@@ -46,7 +46,7 @@
         },
         "type": {
           "type": "string",
-          "enum": ["mcq", "sql_lab", "trace_table", "short_structured"]
+          "enum": ["mcq", "sql_lab", "trace_table", "short_structured", "fill_in_the_blank"]
         },
         "difficulty": {
           "type": "string",
@@ -129,6 +129,27 @@
             "items": { "type": "string" }
           }
         },
+        "blanks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id", "accepted_answers"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "label": { "type": "string", "minLength": 1 },
+              "accepted_answers": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "case_sensitive": { "type": "boolean" },
+              "trim_whitespace": { "type": "boolean" },
+              "hint": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
         "marks": {
           "type": "integer",
           "minimum": 1
@@ -171,6 +192,7 @@
                 { "required": ["code"] },
                 { "required": ["columns"] },
                 { "required": ["expected_rows"] },
+                { "required": ["blanks"] },
                 { "required": ["marks"] },
                 { "required": ["marking_scheme"] },
                 { "required": ["sample_answer"] }
@@ -189,6 +211,7 @@
                 { "required": ["code"] },
                 { "required": ["columns"] },
                 { "required": ["expected_rows"] },
+                { "required": ["blanks"] },
                 { "required": ["marks"] },
                 { "required": ["marking_scheme"] },
                 { "required": ["sample_answer"] }
@@ -206,6 +229,7 @@
                 { "required": ["answer"] },
                 { "required": ["dataset"] },
                 { "required": ["grading"] },
+                { "required": ["blanks"] },
                 { "required": ["marks"] },
                 { "required": ["marking_scheme"] },
                 { "required": ["sample_answer"] }
@@ -225,7 +249,27 @@
                 { "required": ["grading"] },
                 { "required": ["code"] },
                 { "required": ["columns"] },
-                { "required": ["expected_rows"] }
+                { "required": ["expected_rows"] },
+                { "required": ["blanks"] }
+              ]
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "fill_in_the_blank" } } },
+          "then": {
+            "required": ["blanks", "explanation"],
+            "not": {
+              "anyOf": [
+                { "required": ["options"] },
+                { "required": ["answer"] },
+                { "required": ["dataset"] },
+                { "required": ["grading"] },
+                { "required": ["columns"] },
+                { "required": ["expected_rows"] },
+                { "required": ["marks"] },
+                { "required": ["marking_scheme"] },
+                { "required": ["sample_answer"] }
               ]
             }
           }

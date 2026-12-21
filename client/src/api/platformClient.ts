@@ -21,6 +21,7 @@ import type {
   ClassRecord,
   ContentStatusResponse,
   DatasetInspectorPayload,
+  FillBlankGradeResponse,
   LearnerQuestionDetail,
   MasteryOverviewResponse,
   McqGradeResponse,
@@ -94,6 +95,10 @@ export interface PlatformClient {
     checkedIndices: number[];
     reflection: string;
   }): Promise<StructuredSelfCheckResponse>;
+  gradeFillBlank(
+    questionId: string,
+    answers: Record<string, string>,
+  ): Promise<FillBlankGradeResponse>;
 
   getMasteryOverview(): Promise<MasteryOverviewResponse>;
   getTeacherProgress(classCode?: string): Promise<{

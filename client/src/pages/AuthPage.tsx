@@ -92,10 +92,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     <main className="auth-viewport">
       <div className="auth-card">
         <div className="brand">
-          <span className="brand-mark">ICT</span>
+          <span className="brand-mark">{publicConfig?.site.brandMark ?? 'ICT'}</span>
           <div>
-            <span>HKDSE ICT Studio</span>
-            <span className="brand-sub">2025–2027 Syllabus · SQL &amp; Core Practice</span>
+            <span>{publicConfig?.site.title ?? 'HKDSE ICT Studio'}</span>
+            <span className="brand-sub">{publicConfig?.site.subtitle ?? '2025–2027 Syllabus'}</span>
           </div>
         </div>
 

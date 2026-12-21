@@ -244,6 +244,21 @@ export async function validateContentDirectory(options: ValidateContentOptions):
           }
         }
 
+        if (q.type === 'fill_in_the_blank') {
+          const seenBlanks = new Set<string>();
+          for (let bIdx = 0; bIdx < q.blanks.length; bIdx += 1) {
+            const b = q.blanks[bIdx];
+            if (!b) continue;
+            if (seenBlanks.has(b.id)) {
+              errors.push(`${loc}: duplicate blank id "${b.id}" in blanks[${bIdx}].`);
+            }
+            seenBlanks.add(b.id);
+            if (!b.accepted_answers || b.accepted_answers.length === 0) {
+              errors.push(`${loc}: blanks[${bIdx}] ("${b.id}") requires at least one accepted answer.`);
+            }
+          }
+        }
+
         if (q.type === 'sql_lab') {
           const ds = datasets.get(q.dataset);
           if (!ds) {

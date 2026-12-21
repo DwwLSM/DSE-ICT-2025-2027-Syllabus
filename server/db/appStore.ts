@@ -134,7 +134,7 @@ export class AppStore {
           user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
           question_id TEXT NOT NULL,
           syllabus_code TEXT NOT NULL,
-          question_type TEXT NOT NULL CHECK (question_type IN ('mcq', 'sql_lab', 'trace_table', 'short_structured')),
+          question_type TEXT NOT NULL CHECK (question_type IN ('mcq', 'sql_lab', 'trace_table', 'short_structured', 'fill_in_the_blank')),
           is_correct INTEGER NOT NULL CHECK (is_correct IN (0, 1)),
           score REAL NOT NULL CHECK (score >= 0),
           max_score REAL NOT NULL CHECK (max_score > 0),
@@ -203,6 +203,40 @@ export class AppStore {
         'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;',
       );
     });
+
+    // Non-destructive CHECK constraint migration for existing databases lacking `fill_in_the_blank`
+    const attemptsDef = this.db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'attempts';")
+      .get() as { sql?: string } | undefined;
+    if (attemptsDef?.sql && !attemptsDef.sql.includes('fill_in_the_blank')) {
+      this.db.exec('PRAGMA foreign_keys = OFF;');
+      try {
+        this.transaction(() => {
+          this.db.exec(`
+            CREATE TABLE attempts_v2 (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+              question_id TEXT NOT NULL,
+              syllabus_code TEXT NOT NULL,
+              question_type TEXT NOT NULL CHECK (question_type IN ('mcq', 'sql_lab', 'trace_table', 'short_structured', 'fill_in_the_blank')),
+              is_correct INTEGER NOT NULL CHECK (is_correct IN (0, 1)),
+              score REAL NOT NULL CHECK (score >= 0),
+              max_score REAL NOT NULL CHECK (max_score > 0),
+              payload_json TEXT NOT NULL,
+              feedback_json TEXT NOT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            INSERT INTO attempts_v2 SELECT * FROM attempts;
+            DROP TABLE attempts;
+            ALTER TABLE attempts_v2 RENAME TO attempts;
+            CREATE INDEX IF NOT EXISTS idx_attempts_user_question ON attempts(user_id, question_id);
+            CREATE INDEX IF NOT EXISTS idx_attempts_user_syllabus ON attempts(user_id, syllabus_code);
+          `);
+        });
+      } finally {
+        this.db.exec('PRAGMA foreign_keys = ON;');
+      }
+    }
   }
 
   public transaction<T>(fn: () => T): T {

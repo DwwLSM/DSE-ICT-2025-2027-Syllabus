@@ -4,6 +4,7 @@ import type {
   ClassRecord,
   ContentStatusResponse,
   DatasetInspectorPayload,
+  FillBlankGradeResponse,
   LearnerQuestionDetail,
   MasteryOverviewResponse,
   McqGradeResponse,
@@ -202,6 +203,12 @@ const httpPlatformClient: PlatformClient = {
     requestJson<StructuredSelfCheckResponse>('/api/practice/structured/self-check', {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+
+  gradeFillBlank: (questionId: string, answers: Record<string, string>) =>
+    requestJson<FillBlankGradeResponse>('/api/practice/fill-blank/grade', {
+      method: 'POST',
+      body: JSON.stringify({ questionId, answers }),
     }),
 
   getMasteryOverview: () => requestJson<MasteryOverviewResponse>('/api/analytics/mastery'),

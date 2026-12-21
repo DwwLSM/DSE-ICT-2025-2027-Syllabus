@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  Code2,
   Cpu,
   Database,
   Globe,
@@ -31,24 +32,23 @@ import type {
   SyllabusTree,
 } from '../../../shared/types';
 
-function moduleIcon(code: string): React.ReactNode {
-  switch (code) {
-    case 'C-A':
-      return <Layers size={16} />;
-    case 'C-B':
+function resolveModuleIcon(iconName?: string): React.ReactNode {
+  switch ((iconName ?? '').trim().toLowerCase()) {
+    case 'cpu':
       return <Cpu size={16} />;
-    case 'C-C':
+    case 'globe':
       return <Globe size={16} />;
-    case 'C-D':
+    case 'workflow':
       return <Workflow size={16} />;
-    case 'C-E':
+    case 'scale':
       return <Scale size={16} />;
-    case 'E-2A':
+    case 'database':
       return <Database size={16} />;
-    case 'E-2B':
-      return <Globe size={16} />;
-    case 'E-2C':
+    case 'terminal':
       return <Terminal size={16} />;
+    case 'code':
+      return <Code2 size={16} />;
+    case 'layers':
     default:
       return <Layers size={16} />;
   }
@@ -59,6 +59,7 @@ const TYPE_OPTIONS: Array<{ value: '' | QuestionType; label: string }> = [
   { value: 'mcq', label: 'MCQ' },
   { value: 'sql_lab', label: 'SQL Lab' },
   { value: 'trace_table', label: 'Trace Table' },
+  { value: 'fill_in_the_blank', label: 'Fill-in-the-Blank' },
   { value: 'short_structured', label: 'Structured' },
 ];
 
@@ -94,6 +95,13 @@ const POOL_BADGE: Record<
     icon: 'none',
   },
 };
+
+function arraysEqualSorted(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const sa = [...a].sort();
+  const sb = [...b].sort();
+  return sa.every((val, i) => val === sb[i]);
+}
 
 export interface CourseSelectionHubProps {
   syllabus: SyllabusTree | null;
@@ -152,6 +160,14 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
     ? `All Modules (${scopeStats.total} questions)`
     : `${scope.modules.join(', ')} (${scopeStats.total} questions)`;
 
+  const partsSummary = useMemo(() => {
+    if (!syllabus || syllabus.parts.length === 0) {
+      return `${allBankStats.total} verified questions`;
+    }
+    const labels = syllabus.parts.map((p) => `${p.name} (${p.modules.length})`);
+    return `${labels.join(' + ')} · ${allBankStats.total} verified questions`;
+  }, [syllabus, allBankStats.total]);
+
   return (
     <div className="stack-md">
       {/* Top Hero / Launch Bar */}
@@ -159,12 +175,13 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
         <div className="row-between" style={{ alignItems: 'flex-start' }}>
           <div className="stack-xs">
             <span className="chip chip-accent" style={{ alignSelf: 'flex-start' }}>
-              HKDSE ICT (2025–2027) · Smart Random Practice
+              {syllabus?.title ?? 'Interactive Syllabus'} · Smart Random Practice
             </span>
             <h1 className="course-hub-title">Choose Your Study Scope</h1>
             <p className="muted" style={{ margin: 0, maxWidth: 640 }}>
-              Practice across all 252 verified questions or focus on specific syllabus modules.
-              Unseen and previously missed questions are automatically prioritized first.
+              Practice across all {allBankStats.total} verified questions or tailor your study
+              modules below. Unseen and previously missed questions are automatically prioritized
+              first.
             </p>
           </div>
 
@@ -207,8 +224,41 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
           </div>
         </div>
 
-        {/* Compact Type & Difficulty Filter Pills */}
+        {/* Data-Driven Scope Presets + Compact Type & Difficulty Filter Pills */}
         <div className="course-filter-rows">
+          {syllabus && syllabus.parts.length > 0 && (
+            <div className="filter-pill-row">
+              <span className="filter-pill-label">Quick Presets</span>
+              <div className="filter-pill-group" role="group" aria-label="Quick module scope presets">
+                <button
+                  type="button"
+                  className={`filter-pill ${isAllModules ? 'active' : ''}`}
+                  aria-pressed={isAllModules}
+                  onClick={() => onChangeScope({ ...scope, modules: [] })}
+                >
+                  All Modules ({allBankStats.total})
+                </button>
+                {syllabus.parts.map((part) => {
+                  const partModuleCodes = part.modules.map((m) => m.code);
+                  const isExactPart = arraysEqualSorted(scope.modules, partModuleCodes);
+                  return (
+                    <button
+                      key={part.code}
+                      type="button"
+                      className={`filter-pill ${isExactPart ? 'active' : ''}`}
+                      aria-pressed={isExactPart}
+                      onClick={() =>
+                        onChangeScope({ ...scope, modules: [...partModuleCodes].sort() })
+                      }
+                    >
+                      {part.name} Only
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="filter-pill-row">
             <span className="filter-pill-label">Question Type</span>
             <div className="filter-pill-group" role="group" aria-label="Filter by question type">
@@ -269,11 +319,10 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
             </span>
             <div style={{ textAlign: 'left' }}>
               <div style={{ fontWeight: 650, fontSize: 15 }}>
-                All Modules — Complete HKDSE ICT Bank
+                All Modules — Complete Question Bank
               </div>
               <div className="muted" style={{ fontSize: 13 }}>
-                Compulsory Part (C-A to C-E) + Electives (E-2A to E-2C) · {allBankStats.total}{' '}
-                verified questions
+                {partsSummary}
               </div>
             </div>
           </div>
@@ -293,15 +342,20 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
         </div>
       </button>
 
-      {/* Visual Syllabus Module Card Grid */}
+      {/* Visual Syllabus Module Card Grid (100% Data-Driven from syllabus.yaml) */}
       {syllabus &&
         syllabus.parts.map((part) => (
           <section key={part.code} className="stack-sm">
             <div className="row-between">
               <div>
-                <h2 className="section-heading" style={{ marginBottom: 2 }}>
-                  {part.code}: {part.name}
-                </h2>
+                <div className="row-gap">
+                  <h2 className="section-heading" style={{ marginBottom: 2 }}>
+                    {part.code}: {part.name}
+                  </h2>
+                  {part.default_selected && (
+                    <span className="chip chip-accent">Default Scope</span>
+                  )}
+                </div>
                 <p className="muted" style={{ margin: 0, fontSize: 13 }}>
                   {part.description}
                 </p>
@@ -334,7 +388,7 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
                   >
                     <div className="row-between" style={{ width: '100%' }}>
                       <div className="row-gap">
-                        <span className="course-card-icon">{moduleIcon(mod.code)}</span>
+                        <span className="course-card-icon">{resolveModuleIcon(mod.icon)}</span>
                         <span className="q-id" style={{ fontSize: 13 }}>
                           {mod.code}
                         </span>

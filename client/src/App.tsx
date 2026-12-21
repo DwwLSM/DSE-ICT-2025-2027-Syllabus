@@ -58,7 +58,6 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    window.localStorage.setItem('dse-ict-theme', theme);
   }, [theme]);
 
   useEffect(() => {
@@ -75,6 +74,12 @@ export const App: React.FC = () => {
         setUser(state.user);
         setCsrfToken(state.csrfToken);
         setPublicConfig(state.publicConfig);
+        if (
+          window.localStorage.getItem('dse-ict-theme') === null &&
+          state.publicConfig?.site?.defaultTheme
+        ) {
+          setTheme(state.publicConfig.site.defaultTheme);
+        }
       })
       .catch(() => {
         setUser(null);
@@ -94,6 +99,14 @@ export const App: React.FC = () => {
     setCsrfToken(csrfToken);
     setUser(authedUser);
     setNeedsBootstrap(false);
+  };
+
+  const handleToggleTheme = (): void => {
+    setTheme((prev) => {
+      const next = prev === 'light' ? 'dark' : 'light';
+      window.localStorage.setItem('dse-ict-theme', next);
+      return next;
+    });
   };
 
   const handleLogout = async (): Promise<void> => {
@@ -150,7 +163,7 @@ export const App: React.FC = () => {
       user={user}
       publicConfig={publicConfig}
       theme={theme}
-      onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+      onToggleTheme={handleToggleTheme}
       onOpenPrivacy={() => navigate('/privacy')}
       onLogout={() => void handleLogout()}
     />

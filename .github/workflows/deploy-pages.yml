@@ -58,6 +58,10 @@ jobs:
           CONTENT_GITHUB_TOKEN: ${{ secrets.CONTENT_GITHUB_TOKEN }}
           VITE_BASE_PATH: ${{ steps.base.outputs.path }}
           PAGES_PUBLIC_ORIGIN: ${{ steps.pages.outputs.origin }}
+          VITE_SITE_TITLE: ${{ vars.VITE_SITE_TITLE }}
+          VITE_SITE_SUBTITLE: ${{ vars.VITE_SITE_SUBTITLE }}
+          VITE_SITE_BRAND_MARK: ${{ vars.VITE_SITE_BRAND_MARK }}
+          VITE_DEFAULT_THEME: ${{ vars.VITE_DEFAULT_THEME }}
           VITE_ADS_ENABLED: ${{ vars.VITE_ADS_ENABLED || 'true' }}
           VITE_AD_PROVIDER: ${{ vars.VITE_AD_PROVIDER || 'placeholder' }}
           VITE_ADSENSE_CLIENT_ID: ${{ vars.VITE_ADSENSE_CLIENT_ID }}

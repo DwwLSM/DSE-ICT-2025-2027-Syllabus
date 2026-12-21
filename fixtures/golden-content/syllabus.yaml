@@ -5,10 +5,12 @@ authority: "CDC–HKEAA (2021 C&A Guide)"
 parts:
   - code: P1
     name: Compulsory Part
+    default_selected: true
     description: "Core ICT concepts, computer systems, networking, computational thinking, and social implications."
     modules:
       - code: C-A
         name: Information Processing
+        icon: layers
         topics:
           - code: C-A.a
             name: Introduction to Information Processing
@@ -25,6 +27,7 @@ parts:
 
       - code: C-B
         name: Computer System Fundamentals
+        icon: cpu
         topics:
           - code: C-B.a
             name: Basic Machine Organisation
@@ -35,6 +38,7 @@ parts:
 
       - code: C-C
         name: Internet and its Applications
+        icon: globe
         topics:
           - code: C-C.a
             name: The Networking and Internet Basics
@@ -51,6 +55,7 @@ parts:
 
       - code: C-D
         name: Computational Thinking and Programming
+        icon: workflow
         topics:
           - code: C-D.a
             name: Problem-Formulation and Analysis
@@ -67,6 +72,7 @@ parts:
 
       - code: C-E
         name: Social Implications
+        icon: scale
         topics:
           - code: C-E.a
             name: Equity of Access and Digital Divide
@@ -84,6 +90,7 @@ parts:
     modules:
       - code: E-2A
         name: Databases
+        icon: database
         topics:
           - code: E-2A.a
             name: Relational Model, ER Diagrams and Normalisation
@@ -97,6 +104,7 @@ parts:
 
       - code: E-2B
         name: Web Application Development
+        icon: globe
         topics:
           - code: E-2B.a
             name: Web Architecture and Protocols
@@ -107,6 +115,7 @@ parts:
 
       - code: E-2C
         name: Algorithm and Programming
+        icon: terminal
         topics:
           - code: E-2C.a
             name: Searching, Sorting and Nested Iterations

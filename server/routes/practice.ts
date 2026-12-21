@@ -19,6 +19,7 @@
 
 import { Router } from 'express';
 import type {
+  FillBlankGradeResponse,
   McqGradeResponse,
   McqOptionKey,
   Question,
@@ -32,6 +33,7 @@ import type { ContentManager } from '../content/contentManager.js';
 import type { AppStore } from '../db/appStore.js';
 import {
   evaluateStructuredSelfCheck,
+  gradeFillInTheBlank,
   gradeMcq,
   gradeTraceTable,
 } from '../grading/graders.js';
@@ -287,6 +289,48 @@ export function createPracticeRouter(
       awardedMarks: evaluated.awardedMarks,
       maxMarks: evaluated.maxMarks,
       isCorrect: saved.isCorrect,
+    };
+    res.json(payload);
+  });
+
+  router.post('/fill-blank/grade', requireCsrf, (req, res) => {
+    const user = req.authUser!;
+    const { questionId, answers } = req.body as { questionId?: unknown; answers?: unknown };
+
+    const q = resolveVisibleQuestion(contentManager, questionId, user.role);
+    if (!q || q.type !== 'fill_in_the_blank') {
+      res.status(404).json({ error: 'Fill-in-the-blank question not found.' });
+      return;
+    }
+
+    if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
+      res.status(400).json({ error: 'answers must be an object mapping blank IDs to strings.' });
+      return;
+    }
+
+    const sanitized: Record<string, string> = {};
+    for (const [k, v] of Object.entries(answers as Record<string, unknown>)) {
+      sanitized[k] = typeof v === 'string' ? v : String(v ?? '');
+    }
+
+    const result = gradeFillInTheBlank(q, sanitized);
+    const attemptId = store.recordAttempt({
+      userId: user.id,
+      questionId: q.id,
+      syllabusCode: q.syllabus,
+      questionType: 'fill_in_the_blank',
+      isCorrect: result.correct,
+      score: result.score,
+      maxScore: result.maxScore,
+      payload: { answers: sanitized },
+      feedback: {
+        blankResults: result.blankResults.map((b) => ({ id: b.id, matched: b.matched })),
+      },
+    });
+
+    const payload: FillBlankGradeResponse = {
+      attemptId,
+      ...result,
     };
     res.json(payload);
   });
