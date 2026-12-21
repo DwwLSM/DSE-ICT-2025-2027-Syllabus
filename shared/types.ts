@@ -144,12 +144,22 @@ export interface FillInTheBlankQuestion extends QuestionBase {
   explanation: string;
 }
 
-export interface PythonTestCase {
+export interface PythonFunctionTestCase {
   name: string;
   call: string;
   expected_return: string;
   hidden: boolean;
 }
+
+export interface PythonIoTestCase {
+  name: string;
+  stdin?: string;
+  setup_code?: string;
+  expected_stdout: string;
+  hidden: boolean;
+}
+
+export type PythonTestCase = PythonFunctionTestCase | PythonIoTestCase;
 
 export interface PythonLabQuestion extends QuestionBase {
   type: 'python_lab';
@@ -194,11 +204,20 @@ export interface LearnerFillBlankSpec {
   trim_whitespace: boolean;
 }
 
-export interface LearnerPythonTestCase {
-  name: string;
-  call: string;
-  expected_return: string;
-}
+export type LearnerPythonTestCase =
+  | {
+      kind: 'function';
+      name: string;
+      call: string;
+      expected_return: string;
+    }
+  | {
+      kind: 'io';
+      name: string;
+      stdin?: string;
+      setup_code?: string;
+      expected_stdout: string;
+    };
 
 /** Question detail returned to learner workspace (answer keys withheld until graded/revealed) */
 export type LearnerQuestionDetail =
@@ -352,12 +371,17 @@ export interface PythonRuntimeState {
 }
 
 export interface PythonTestCaseResult {
+  kind?: 'function' | 'io';
   name: string;
   hidden: boolean;
   passed: boolean;
   call?: string;
   expectedRepr?: string;
   actualRepr?: string;
+  stdin?: string;
+  setupCode?: string;
+  expectedStdout?: string;
+  actualStdout?: string;
   error?: string;
 }
 

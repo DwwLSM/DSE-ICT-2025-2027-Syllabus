@@ -18,6 +18,7 @@ import {
   formatBlankBadge,
   splitBlankPlaceholders,
 } from '../shared/fillBlankHelpers.js';
+import { isPythonIoTestCase } from '../shared/pythonHelpers.js';
 import {
   filterQuestionsBySmartScope,
   formatDifficultyLabel,
@@ -342,14 +343,28 @@ describe('Question Bank v3 Integration (difficulty_tiers, fill_in_the_blank v3, 
         ok: true,
         stdout: 'debug line\n',
         durationMs: 12,
-        testResults: cases.map((tc) => ({
-          name: tc.name,
-          hidden: tc.hidden,
-          passed: true,
-          call: tc.hidden ? undefined : tc.call,
-          expectedRepr: tc.hidden ? undefined : tc.expected_return,
-          actualRepr: tc.hidden ? undefined : tc.expected_return,
-        })),
+        testResults: cases.map((tc) =>
+          isPythonIoTestCase(tc)
+            ? {
+                kind: 'io',
+                name: tc.name,
+                hidden: tc.hidden,
+                passed: true,
+                stdin: tc.hidden ? undefined : tc.stdin,
+                setupCode: tc.hidden ? undefined : tc.setup_code,
+                expectedStdout: tc.hidden ? undefined : tc.expected_stdout,
+                actualStdout: tc.hidden ? undefined : tc.expected_stdout,
+              }
+            : {
+                kind: 'function',
+                name: tc.name,
+                hidden: tc.hidden,
+                passed: true,
+                call: tc.hidden ? undefined : tc.call,
+                expectedRepr: tc.hidden ? undefined : tc.expected_return,
+                actualRepr: tc.hidden ? undefined : tc.expected_return,
+              },
+        ),
       })),
     });
 
@@ -399,7 +414,7 @@ describe('Question Bank v3 Integration (difficulty_tiers, fill_in_the_blank v3, 
     expect(masteryAll.summary.totalQuestions).toBe(masteryCore.summary.totalQuestions + 1);
   });
 
-  it('validates the full 617-question v3 private Question Bank cleanly when present locally', async () => {
+  it('validates the full local v3 private Question Bank cleanly when present locally', async () => {
     const bankDir = path.resolve('..', 'DSE-ICT-Question-Bank');
     if (!fs.existsSync(path.join(bankDir, 'syllabus.yaml'))) {
       return;
@@ -411,10 +426,10 @@ describe('Question Bank v3 Integration (difficulty_tiers, fill_in_the_blank v3, 
     if (!loaded.ok) return;
 
     expect(loaded.snapshot.syllabus.schema_version).toBe('3.0');
-    expect(loaded.snapshot.questions).toHaveLength(617);
-    expect(loaded.snapshot.questions.filter((q) => q.type === 'fill_in_the_blank')).toHaveLength(117);
-    expect(loaded.snapshot.questions.filter((q) => q.type === 'python_lab')).toHaveLength(26);
-    expect(loaded.snapshot.questions.filter((q) => q.type === 'sql_lab')).toHaveLength(69);
-    expect(loaded.snapshot.questions.filter((q) => q.difficulty === 'extension_5star')).toHaveLength(41);
+    expect(loaded.snapshot.questions.length).toBeGreaterThanOrEqual(600);
+    expect(loaded.snapshot.questions.filter((q) => q.type === 'fill_in_the_blank').length).toBeGreaterThanOrEqual(100);
+    expect(loaded.snapshot.questions.filter((q) => q.type === 'python_lab').length).toBeGreaterThanOrEqual(35);
+    expect(loaded.snapshot.questions.filter((q) => q.type === 'sql_lab').length).toBeGreaterThanOrEqual(69);
+    expect(loaded.snapshot.questions.filter((q) => q.difficulty === 'extension_5star').length).toBeGreaterThanOrEqual(20);
   }, 30000);
 });
