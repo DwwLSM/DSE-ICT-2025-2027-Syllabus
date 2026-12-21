@@ -599,6 +599,61 @@ pre {
   font-weight: 600;
 }
 
+/* HKDSE Exam-Paper Sub-Part Typography */
+.md-subpart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: baseline;
+  margin: 10px 0;
+  line-height: 1.62;
+}
+
+.md-subpart + .md-subpart {
+  margin-top: 11px;
+}
+
+.md-subpart:last-child {
+  margin-bottom: 0;
+}
+
+.scheme-item .md-subpart:first-child {
+  margin-top: 0;
+}
+
+.scheme-item .md-subpart {
+  column-gap: 7px;
+}
+
+.md-subpart-roman {
+  padding-left: 22px;
+  margin-top: 7px;
+  margin-bottom: 7px;
+}
+
+.md-subpart-header-only {
+  margin-bottom: 4px;
+}
+
+.md-subpart-label {
+  font-weight: 700;
+  color: var(--ink);
+  min-width: 26px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.md-subpart-roman .md-subpart-label {
+  font-weight: 650;
+  color: var(--ink-secondary);
+  min-width: 28px;
+}
+
+.md-subpart-body {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
 /* Banners & Alerts */
 .banner {
   padding: 13px 16px;
@@ -1535,5 +1590,9 @@ pre {
 
   .card-pad {
     padding: 16px;
+  }
+
+  .scheme-item {
+    flex-wrap: wrap;
   }
 }
