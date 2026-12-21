@@ -74,3 +74,106 @@ questions:
       - "Use `>=` so scores equal to `threshold` are counted as passing."
     explanation: |
       Iterating once through `scores` and incrementing `count` whenever `s >= threshold` handles empty lists and boundary values in O(n) time.
+
+  - id: CD-PY-IO-001
+    syllabus: C-D.c
+    paper: P1B
+    type: python_lab
+    difficulty: dse_standard
+    status: verified
+    exam_languages: ["en"]
+    prompt: |
+      Write a Python program using standard I/O (`input()` and `print()`) that:
+
+      (a) Reads an integer `N` representing the number of students, followed by `N` integer marks (one per line).
+
+      (b) Prints the number of passing marks (`mark >= 50`) on the first line, and the highest mark on the second line (print `0` if `N == 0`).
+    starter_code: |
+      # Read N followed by N marks using input(), then print pass count and highest mark.
+      n = int(input())
+    reference_solution: |
+      n = int(input("Enter N: "))
+      pass_count = 0
+      highest = 0
+      for _ in range(n):
+          mark = int(input("Enter mark: "))
+          if mark >= 50:
+              pass_count += 1
+          if mark > highest:
+              highest = mark
+      print(pass_count)
+      print(highest)
+    test_cases:
+      - name: "Standard class"
+        stdin: "4\n45\n50\n88\n62\n"
+        expected_stdout: "3\n88\n"
+        hidden: false
+      - name: "All failing"
+        stdin: "3\n12\n49\n30\n"
+        expected_stdout: "0\n49\n"
+        hidden: false
+      - name: "Zero students"
+        stdin: "0\n"
+        expected_stdout: "0\n0\n"
+        hidden: true
+      - name: "Single perfect mark"
+        stdin: "1\n100\n"
+        expected_stdout: "1\n100\n"
+        hidden: true
+    hints:
+      - "Use `int(input())` in a loop running `n` times to read each mark."
+      - "Initialise both `pass_count = 0` and `highest = 0` before the loop."
+    explanation: |
+      Reading `n` first determines how many subsequent `input()` calls to execute. Tracking `pass_count` (`mark >= 50`) and `highest` in a single loop handles `n == 0` cleanly.
+
+  - id: CD-PY-GLOBALS-001
+    syllabus: C-D.b
+    paper: P1B
+    type: python_lab
+    difficulty: dse_standard
+    status: verified
+    exam_languages: ["en"]
+    prompt: |
+      Two global variables are pre-defined before your program executes:
+      - `SCORES`: a 1D list of integer test scores.
+      - `PASS_MARK`: an integer passing threshold.
+
+      Write Python code to print all scores in `SCORES` that are greater than or equal to `PASS_MARK` in ascending order (separated by a single space) on the first line, and `Count: <k>` on the second line.
+    starter_code: |
+      # Pre-defined globals available: SCORES (list of ints) and PASS_MARK (int)
+      # Print passing scores in ascending order on line 1, and "Count: <k>" on line 2.
+    reference_solution: |
+      SCORES.sort()
+      passing = [str(s) for s in SCORES if s >= PASS_MARK]
+      print(" ".join(passing))
+      print(f"Count: {len(passing)}")
+    test_cases:
+      - name: "Mixed scores"
+        setup_code: |
+          SCORES = [72, 48, 91, 50, 64]
+          PASS_MARK = 50
+        expected_stdout: "50 64 72 91\nCount: 4\n"
+        hidden: false
+      - name: "Higher threshold"
+        setup_code: |
+          SCORES = [55, 80, 75, 90]
+          PASS_MARK = 80
+        expected_stdout: "80 90\nCount: 2\n"
+        hidden: false
+      - name: "None passing"
+        setup_code: |
+          SCORES = [10, 20, 30]
+          PASS_MARK = 50
+        expected_stdout: "\nCount: 0\n"
+        hidden: true
+      - name: "Unsorted duplicates"
+        setup_code: |
+          SCORES = [60, 40, 60, 50]
+          PASS_MARK = 50
+        expected_stdout: "50 60 60\nCount: 3\n"
+        hidden: true
+    hints:
+      - "Sort `SCORES` (or a sorted copy) first, then collect elements `>= PASS_MARK`."
+      - "Use `\" \".join(...)` to join stringified passing scores on the first line."
+    explanation: |
+      Sorting `SCORES` and filtering elements `>= PASS_MARK` produces the passing marks in ascending order. Each test case runs in an isolated namespace, so sorting `SCORES` in-place never affects subsequent test cases.

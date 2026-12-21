@@ -289,31 +289,63 @@
           "type": "array",
           "minItems": 1,
           "items": {
-            "type": "object",
-            "required": [
-              "name",
-              "call",
-              "expected_return",
-              "hidden"
-            ],
-            "additionalProperties": false,
-            "properties": {
-              "name": {
-                "type": "string",
-                "minLength": 1
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "name",
+                  "call",
+                  "expected_return",
+                  "hidden"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "call": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "expected_return": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "hidden": {
+                    "type": "boolean"
+                  }
+                }
               },
-              "call": {
-                "type": "string",
-                "minLength": 1
-              },
-              "expected_return": {
-                "type": "string",
-                "minLength": 1
-              },
-              "hidden": {
-                "type": "boolean"
+              {
+                "type": "object",
+                "required": [
+                  "name",
+                  "expected_stdout",
+                  "hidden"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "stdin": {
+                    "type": "string"
+                  },
+                  "setup_code": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "expected_stdout": {
+                    "type": "string"
+                  },
+                  "hidden": {
+                    "type": "boolean"
+                  }
+                }
               }
-            }
+            ]
           }
         },
         "explanation": {

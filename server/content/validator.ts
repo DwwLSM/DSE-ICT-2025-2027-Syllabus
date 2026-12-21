@@ -24,6 +24,7 @@ import path from 'node:path';
 import yaml from 'js-yaml';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { blankPlaceholderExistsInText } from '../../shared/fillBlankHelpers.js';
+import { validatePythonTestCaseShape } from '../../shared/pythonHelpers.js';
 import type { Question, SyllabusTree } from '../../shared/types.js';
 import type { DatasetSqlFiles, SqlSandboxRunner } from '../sandbox/sqlSandboxRunner.js';
 import type { ContentLoadResult } from './types.js';
@@ -299,18 +300,9 @@ export async function validateContentDirectory(options: ValidateContentOptions):
             errors.push(`${loc}: python_lab requires at least one test_case.`);
           } else {
             for (let tIdx = 0; tIdx < q.test_cases.length; tIdx += 1) {
-              const tc = q.test_cases[tIdx];
-              if (
-                !tc ||
-                typeof tc.name !== 'string' ||
-                !tc.name.trim() ||
-                typeof tc.call !== 'string' ||
-                !tc.call.trim() ||
-                typeof tc.expected_return !== 'string' ||
-                !tc.expected_return.trim() ||
-                typeof tc.hidden !== 'boolean'
-              ) {
-                errors.push(`${loc}: invalid python_lab test_cases[${tIdx}].`);
+              const tcErr = validatePythonTestCaseShape(q.test_cases[tIdx]);
+              if (tcErr) {
+                errors.push(`${loc}: invalid python_lab test_cases[${tIdx}] — ${tcErr}.`);
               }
             }
           }

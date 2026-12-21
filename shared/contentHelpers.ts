@@ -16,9 +16,11 @@
  * - Do not perform HTTP, SQLite, or localStorage I/O here.
  */
 
+import { isPythonIoTestCase } from './pythonHelpers.js';
 import { resolveExtensionTierCodes } from './smartPractice.js';
 import type {
   Difficulty,
+  LearnerPythonTestCase,
   LearnerQuestionDetail,
   MasteryOverviewResponse,
   Question,
@@ -129,13 +131,24 @@ export function toLearnerDetail(q: Question): LearnerQuestionDetail {
         })),
       };
     case 'python_lab': {
-      const visibleTestCases = q.test_cases
+      const visibleTestCases: LearnerPythonTestCase[] = q.test_cases
         .filter((tc) => !tc.hidden)
-        .map((tc) => ({
-          name: tc.name,
-          call: tc.call,
-          expected_return: tc.expected_return,
-        }));
+        .map((tc): LearnerPythonTestCase =>
+          isPythonIoTestCase(tc)
+            ? {
+                kind: 'io',
+                name: tc.name,
+                stdin: tc.stdin,
+                setup_code: tc.setup_code,
+                expected_stdout: tc.expected_stdout,
+              }
+            : {
+                kind: 'function',
+                name: tc.name,
+                call: tc.call,
+                expected_return: tc.expected_return,
+              },
+        );
       return {
         id: q.id,
         syllabus: q.syllabus,

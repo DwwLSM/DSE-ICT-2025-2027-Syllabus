@@ -15,6 +15,7 @@ import {
   Terminal,
   XCircle,
 } from 'lucide-react';
+import { isPythonIoTestCase } from '../../../shared/pythonHelpers.js';
 import { formatDifficultyLabel } from '../../../shared/smartPractice.js';
 import type {
   LearnerQuestionDetail,
@@ -32,6 +33,13 @@ type PythonQuestionDetail = Extract<LearnerQuestionDetail, { type: 'python_lab' 
 export interface PythonLabWorkspaceProps {
   question: PythonQuestionDetail;
   onProgressUpdated: () => void;
+}
+
+function formatBlockDisplay(raw: string | undefined): React.ReactNode {
+  if (raw === undefined || raw === '') {
+    return <span className="muted">(empty)</span>;
+  }
+  return raw.replace(/\n+$/, '');
 }
 
 export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
@@ -165,9 +173,11 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
   };
 
   const isExtension = question.difficulty === 'extension_5star';
-  const activeResults = gradeOutcome && !gradeOutcome.runtimeUnavailable
-    ? gradeOutcome.testResults
-    : runOutcome?.testResults ?? [];
+  const hasIoVisibleCases = question.visibleTestCases.some((tc) => tc.kind === 'io');
+  const activeResults =
+    gradeOutcome && !gradeOutcome.runtimeUnavailable
+      ? gradeOutcome.testResults
+      : runOutcome?.testResults ?? [];
   const activeStdout = gradeOutcome?.stdout || runOutcome?.stdout || '';
   const runtimeUnavailable =
     runtimeState.status === 'unavailable' ||
@@ -278,7 +288,11 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
       {/* Python Code Editor */}
       <div className="stack-xs">
         <div className="row-between">
-          <label className="field-label" htmlFor={`py-editor-${question.id}`} style={{ marginBottom: 0 }}>
+          <label
+            className="field-label"
+            htmlFor={`py-editor-${question.id}`}
+            style={{ marginBottom: 0 }}
+          >
             Python 3 Solution
           </label>
           <button
@@ -307,48 +321,109 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
         />
       </div>
 
-      {/* Visible Test Cases Specification */}
+      {/* Visible Test Cases Specification (Adapts to Function vs I/O & Globals Mode) */}
       <div className="stack-xs">
         <div className="row-between">
           <strong style={{ fontSize: 13 }}>
             Public Test Cases ({question.visibleTestCases.length})
           </strong>
           {question.hiddenTestCount > 0 && (
-            <span className="muted" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span
+              className="muted"
+              style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            >
               <Lock size={12} /> +{question.hiddenTestCount} hidden test case(s) checked on Submit
             </span>
           )}
         </div>
-        <div className="data-table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Case</th>
-                <th>Call</th>
-                <th>Expected Return</th>
-              </tr>
-            </thead>
-            <tbody>
-              {question.visibleTestCases.map((tc, idx) => (
-                <tr key={idx}>
-                  <td>{tc.name}</td>
-                  <td>
-                    <code>{tc.call}</code>
-                  </td>
-                  <td>
-                    <code>{tc.expected_return}</code>
-                  </td>
+
+        {!hasIoVisibleCases ? (
+          <div className="data-table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Case</th>
+                  <th>Call</th>
+                  <th>Expected Return</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {question.visibleTestCases.map((tc, idx) =>
+                  tc.kind === 'function' ? (
+                    <tr key={idx}>
+                      <td>{tc.name}</td>
+                      <td>
+                        <code>{tc.call}</code>
+                      </td>
+                      <td>
+                        <code>{tc.expected_return}</code>
+                      </td>
+                    </tr>
+                  ) : null,
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="py-io-preview-list">
+            {question.visibleTestCases.map((tc, idx) =>
+              tc.kind === 'io' ? (
+                <div key={idx} className="py-io-card">
+                  <div className="py-io-card-title">{tc.name}</div>
+                  <div className="py-io-grid">
+                    {tc.setup_code && (
+                      <div className="py-io-col">
+                        <div className="py-io-field-label">Pre-defined Globals</div>
+                        <pre className="py-io-block">
+                          <code>{formatBlockDisplay(tc.setup_code)}</code>
+                        </pre>
+                      </div>
+                    )}
+                    {tc.stdin !== undefined && (
+                      <div className="py-io-col">
+                        <div className="py-io-field-label">Input (stdin)</div>
+                        <pre className="py-io-block">
+                          <code>{formatBlockDisplay(tc.stdin)}</code>
+                        </pre>
+                      </div>
+                    )}
+                    <div className="py-io-col">
+                      <div className="py-io-field-label">Expected Output</div>
+                      <pre className="py-io-block">
+                        <code>{formatBlockDisplay(tc.expected_stdout)}</code>
+                      </pre>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div key={idx} className="py-io-card">
+                  <div className="py-io-card-title">{tc.name}</div>
+                  <div className="py-io-grid">
+                    <div className="py-io-col">
+                      <div className="py-io-field-label">Call</div>
+                      <pre className="py-io-block">
+                        <code>{tc.call}</code>
+                      </pre>
+                    </div>
+                    <div className="py-io-col">
+                      <div className="py-io-field-label">Expected Return</div>
+                      <pre className="py-io-block">
+                        <code>{tc.expected_return}</code>
+                      </pre>
+                    </div>
+                  </div>
+                </div>
+              ),
+            )}
+          </div>
+        )}
       </div>
 
       {/* Action Bar */}
       <div className="row-between">
         <span className="muted" style={{ fontSize: 12.5 }}>
-          Shortcut: <code>Ctrl/Cmd + Enter</code> runs public tests · <code>Tab</code> indents 4 spaces.
+          Shortcut: <code>Ctrl/Cmd + Enter</code> runs public tests · <code>Tab</code> indents 4
+          spaces.
         </span>
         <div className="row-gap">
           <button
@@ -409,9 +484,7 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
             )}
           </div>
 
-          {gradeOutcome.error && (
-            <pre className="py-error-box">{gradeOutcome.error}</pre>
-          )}
+          {gradeOutcome.error && <pre className="py-error-box">{gradeOutcome.error}</pre>}
 
           {gradeOutcome.explanation && (
             <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
@@ -442,7 +515,7 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Captured stdout */}
+      {/* Captured top-level stdout (function-mode debug prints) */}
       {activeStdout && (
         <div className="stack-xs">
           <div className="row-gap" style={{ fontSize: 13, fontWeight: 600 }}>
@@ -452,15 +525,20 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Per-Test Results Table */}
+      {/* Per-Test Results List */}
       {activeResults.length > 0 && (
         <div className="stack-xs">
           <div className="row-between">
             <strong style={{ fontSize: 13.5 }}>
-              Test Case Results ({activeResults.filter((r) => r.passed).length}/{activeResults.length} passed)
+              Test Case Results ({activeResults.filter((r) => r.passed).length}/
+              {activeResults.length} passed)
             </strong>
             <span className="muted" style={{ fontSize: 12 }}>
-              {gradeOutcome ? `${gradeOutcome.durationMs} ms` : runOutcome ? `${runOutcome.durationMs} ms` : ''}
+              {gradeOutcome
+                ? `${gradeOutcome.durationMs} ms`
+                : runOutcome
+                  ? `${runOutcome.durationMs} ms`
+                  : ''}
             </span>
           </div>
           <div className="py-test-list">
@@ -486,7 +564,50 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
                   </span>
                 </div>
 
-                {!tc.hidden && tc.call && (
+                {/* Visible I/O & Globals Test Result Details */}
+                {!tc.hidden && tc.kind === 'io' && (
+                  <div className="py-io-result-body">
+                    {(tc.setupCode || tc.stdin !== undefined) && (
+                      <div className="py-io-grid">
+                        {tc.setupCode && (
+                          <div className="py-io-col">
+                            <div className="py-io-field-label">Pre-defined Globals</div>
+                            <pre className="py-io-block">
+                              <code>{formatBlockDisplay(tc.setupCode)}</code>
+                            </pre>
+                          </div>
+                        )}
+                        {tc.stdin !== undefined && (
+                          <div className="py-io-col">
+                            <div className="py-io-field-label">Input (stdin)</div>
+                            <pre className="py-io-block">
+                              <code>{formatBlockDisplay(tc.stdin)}</code>
+                            </pre>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <div className="py-io-diff-grid">
+                      <div className="py-io-col">
+                        <div className="py-io-field-label">Expected Output</div>
+                        <pre className="py-io-block">
+                          <code>{formatBlockDisplay(tc.expectedStdout)}</code>
+                        </pre>
+                      </div>
+                      <div className="py-io-col">
+                        <div className="py-io-field-label">Actual Output</div>
+                        <pre
+                          className={`py-io-block ${tc.passed ? 'io-actual-pass' : 'io-actual-fail'}`}
+                        >
+                          <code>{formatBlockDisplay(tc.actualStdout)}</code>
+                        </pre>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Visible Function-Mode Test Result Details */}
+                {!tc.hidden && tc.kind !== 'io' && tc.call && (
                   <div className="py-test-detail">
                     <div>
                       <span className="muted">Call:</span> <code>{tc.call}</code>
@@ -495,7 +616,8 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
                       <span className="muted">Expected:</span> <code>{tc.expectedRepr}</code>
                       {tc.actualRepr !== undefined && (
                         <>
-                          {' '}· <span className="muted">Got:</span> <code>{tc.actualRepr}</code>
+                          {' '}
+                          · <span className="muted">Got:</span> <code>{tc.actualRepr}</code>
                         </>
                       )}
                     </div>
@@ -513,9 +635,7 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
       {revealed && (
         <div className="card card-pad stack-md py-selfcheck-card">
           <div className="row-between">
-            <strong style={{ fontSize: 14.5 }}>
-              Self-Check &amp; Reference Solution
-            </strong>
+            <strong style={{ fontSize: 14.5 }}>Self-Check &amp; Reference Solution</strong>
             <span className="chip">All {revealed.test_cases.length} Test Cases</span>
           </div>
 
@@ -528,32 +648,94 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
 
           <div className="stack-xs">
             <strong style={{ fontSize: 13 }}>Complete Test Suite (Including Hidden Cases)</strong>
-            <div className="data-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Case</th>
-                    <th>Call</th>
-                    <th>Expected Return</th>
-                    <th>Scope</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {revealed.test_cases.map((tc, idx) => (
-                    <tr key={idx}>
-                      <td>{tc.name}</td>
-                      <td>
-                        <code>{tc.call}</code>
-                      </td>
-                      <td>
-                        <code>{tc.expected_return}</code>
-                      </td>
-                      <td>{tc.hidden ? 'Hidden' : 'Public'}</td>
+            {revealed.test_cases.some((tc) => isPythonIoTestCase(tc)) ? (
+              <div className="py-io-preview-list">
+                {revealed.test_cases.map((tc, idx) =>
+                  isPythonIoTestCase(tc) ? (
+                    <div key={idx} className="py-io-card">
+                      <div className="row-between">
+                        <span className="py-io-card-title">{tc.name}</span>
+                        <span className="chip">{tc.hidden ? 'Hidden' : 'Public'}</span>
+                      </div>
+                      <div className="py-io-grid">
+                        {tc.setup_code && (
+                          <div className="py-io-col">
+                            <div className="py-io-field-label">Pre-defined Globals</div>
+                            <pre className="py-io-block">
+                              <code>{formatBlockDisplay(tc.setup_code)}</code>
+                            </pre>
+                          </div>
+                        )}
+                        {tc.stdin !== undefined && (
+                          <div className="py-io-col">
+                            <div className="py-io-field-label">Input (stdin)</div>
+                            <pre className="py-io-block">
+                              <code>{formatBlockDisplay(tc.stdin)}</code>
+                            </pre>
+                          </div>
+                        )}
+                        <div className="py-io-col">
+                          <div className="py-io-field-label">Expected Output</div>
+                          <pre className="py-io-block">
+                            <code>{formatBlockDisplay(tc.expected_stdout)}</code>
+                          </pre>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div key={idx} className="py-io-card">
+                      <div className="row-between">
+                        <span className="py-io-card-title">{tc.name}</span>
+                        <span className="chip">{tc.hidden ? 'Hidden' : 'Public'}</span>
+                      </div>
+                      <div className="py-io-grid">
+                        <div className="py-io-col">
+                          <div className="py-io-field-label">Call</div>
+                          <pre className="py-io-block">
+                            <code>{tc.call}</code>
+                          </pre>
+                        </div>
+                        <div className="py-io-col">
+                          <div className="py-io-field-label">Expected Return</div>
+                          <pre className="py-io-block">
+                            <code>{tc.expected_return}</code>
+                          </pre>
+                        </div>
+                      </div>
+                    </div>
+                  ),
+                )}
+              </div>
+            ) : (
+              <div className="data-table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Case</th>
+                      <th>Call</th>
+                      <th>Expected Return</th>
+                      <th>Scope</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {revealed.test_cases.map((tc, idx) =>
+                      !isPythonIoTestCase(tc) ? (
+                        <tr key={idx}>
+                          <td>{tc.name}</td>
+                          <td>
+                            <code>{tc.call}</code>
+                          </td>
+                          <td>
+                            <code>{tc.expected_return}</code>
+                          </td>
+                          <td>{tc.hidden ? 'Hidden' : 'Public'}</td>
+                        </tr>
+                      ) : null,
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           <div className="stack-xs">
@@ -561,7 +743,10 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
             <MarkdownView content={revealed.explanation} />
           </div>
 
-          <div className="row-between" style={{ paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+          <div
+            className="row-between"
+            style={{ paddingTop: 8, borderTop: '1px solid var(--border)' }}
+          >
             <span className="muted" style={{ fontSize: 13 }}>
               Compare your logic against the reference solution and record your progress:
             </span>
