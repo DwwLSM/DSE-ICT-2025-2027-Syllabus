@@ -82,9 +82,10 @@ describe('Config-Driven Default Scope (syllabus.yaml) & Fill-in-the-Blank Studio
     // P1 default (minus explicit opt-out C-C) + explicit module opt-in E-2A
     expect(resolveDefaultScopeFromSyllabus(withP1Default)).toEqual({
       modules: ['C-A', 'C-B', 'E-2A'],
+      includeExtension: false,
     });
 
-    // No defaults declared -> falls back to All Modules ({ modules: [] })
+    // No defaults declared -> falls back to All Modules ({ modules: [], includeExtension: false })
     const noDefaults: SyllabusTree = {
       ...withP1Default,
       parts: withP1Default.parts.map((p) => ({
@@ -93,9 +94,12 @@ describe('Config-Driven Default Scope (syllabus.yaml) & Fill-in-the-Blank Studio
         modules: p.modules.map((m) => ({ ...m, default_selected: undefined })),
       })),
     };
-    expect(resolveDefaultScopeFromSyllabus(noDefaults)).toEqual({ modules: [] });
+    expect(resolveDefaultScopeFromSyllabus(noDefaults)).toEqual({
+      modules: [],
+      includeExtension: false,
+    });
 
-    // All modules selected -> collapses cleanly to All Modules ({ modules: [] })
+    // All modules selected -> collapses cleanly to All Modules ({ modules: [], includeExtension: false })
     const allDefaults: SyllabusTree = {
       ...withP1Default,
       parts: withP1Default.parts.map((p) => ({
@@ -104,7 +108,10 @@ describe('Config-Driven Default Scope (syllabus.yaml) & Fill-in-the-Blank Studio
         modules: p.modules.map((m) => ({ ...m, default_selected: undefined })),
       })),
     };
-    expect(resolveDefaultScopeFromSyllabus(allDefaults)).toEqual({ modules: [] });
+    expect(resolveDefaultScopeFromSyllabus(allDefaults)).toEqual({
+      modules: [],
+      includeExtension: false,
+    });
   });
 
   it('auto-grades fill_in_the_blank respecting accepted_answers, case_sensitive, and trim_whitespace', () => {
@@ -251,13 +258,13 @@ describe('Config-Driven Default Scope (syllabus.yaml) & Fill-in-the-Blank Studio
     expect(detail.body.question.blanks).toHaveLength(3);
     expect(detail.body.question.blanks[0].accepted_answers).toBeUndefined();
 
-    // Grade fill_in_the_blank via REST API
+    // Grade fill_in_the_blank via REST API (canonical v3 blank IDs)
     const graded = await agent
       .post('/api/practice/fill-blank/grade')
       .set('X-CSRF-Token', csrf)
       .send({
         questionId: 'E2B-FITB-001',
-        answers: { '1': 'addEventListener', '2': 'preventDefault', '3': 'value' },
+        answers: { '(1)': 'addEventListener', '(2)': 'preventDefault', '(3)': 'value' },
       });
     expect(graded.status).toBe(200);
     expect(graded.body.correct).toBe(true);
@@ -302,9 +309,9 @@ describe('Config-Driven Default Scope (syllabus.yaml) & Fill-in-the-Blank Studio
     ]);
 
     const staticRes = await staticClient.gradeFillBlank('E2B-FITB-001', {
-      '1': 'addEventListener',
-      '2': 'wrongMethod',
-      '3': 'value',
+      '(1)': 'addEventListener',
+      '(2)': 'wrongMethod',
+      '(3)': 'value',
     });
     expect(staticRes.correct).toBe(false);
     expect(staticRes.score).toBe(2);

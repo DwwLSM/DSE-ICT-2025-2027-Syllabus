@@ -18,6 +18,8 @@ import {
   computeScopeStats,
   filterQuestionsBySmartScope,
   resolveDefaultScopeFromSyllabus,
+  resolveDifficultyTiers,
+  resolveExtensionTierCodes,
   selectNextSmartQuestion,
 } from '../../../shared/smartPractice.js';
 import type {
@@ -42,6 +44,7 @@ import {
 import { FillInBlankWorkspace } from '../components/FillInBlankWorkspace';
 import { MasteryHeatmap } from '../components/MasteryHeatmap';
 import { McqWorkspace } from '../components/McqWorkspace';
+import { PythonLabWorkspace } from '../components/PythonLabWorkspace';
 import { SqlLabWorkspace } from '../components/SqlLabWorkspace';
 import { StructuredSelfCheck } from '../components/StructuredSelfCheck';
 import { TeacherConsole } from '../components/TeacherConsole';
@@ -65,6 +68,7 @@ function loadSavedSmartScope(): SmartPracticeScope | null {
         Array.isArray(parsed.difficulties) && parsed.difficulties.length > 0
           ? parsed.difficulties
           : undefined,
+      includeExtension: parsed.includeExtension === true,
     };
   } catch {
     return null;
@@ -92,6 +96,7 @@ export interface StudioShellProps {
 const TYPE_LABELS: Record<string, string> = {
   mcq: 'MCQ',
   sql_lab: 'SQL Lab',
+  python_lab: 'Python Lab',
   trace_table: 'Trace Table',
   short_structured: 'Structured',
   fill_in_the_blank: 'Fill Blank',
@@ -141,6 +146,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const [paperFilter, setPaperFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [difficultyFilter, setDifficultyFilter] = useState('');
+  const [practiceIncludeExtension, setPracticeIncludeExtension] = useState(false);
   const [masteryFilter, setMasteryFilter] = useState<'all' | 'unseen' | 'wrong' | 'mastered'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [includeDrafts, setIncludeDrafts] = useState(false);
@@ -184,6 +190,10 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   }, []);
 
   const loadCatalogQuestions = useCallback(async () => {
+    const extensionCodes = resolveExtensionTierCodes(syllabus);
+    const effectiveIncludeExtension =
+      practiceIncludeExtension ||
+      (difficultyFilter !== '' && extensionCodes.includes(difficultyFilter as never));
     try {
       const res = await api.listQuestions({
         module: moduleFilter || undefined,
@@ -193,17 +203,20 @@ export const StudioShell: React.FC<StudioShellProps> = ({
         difficulty: difficultyFilter || undefined,
         q: searchQuery || undefined,
         includeDrafts: isStaff ? includeDrafts : false,
+        includeExtension: effectiveIncludeExtension,
       });
       setCatalogQuestions(res.questions);
     } catch {
       setCatalogQuestions([]);
     }
   }, [
+    syllabus,
     moduleFilter,
     syllabusFilter,
     paperFilter,
     typeFilter,
     difficultyFilter,
+    practiceIncludeExtension,
     searchQuery,
     includeDrafts,
     isStaff,
@@ -215,8 +228,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   );
 
   const scopedSmartQuestions = useMemo(
-    () => filterQuestionsBySmartScope(allVerifiedQuestions, smartScope),
-    [allVerifiedQuestions, smartScope],
+    () => filterQuestionsBySmartScope(allVerifiedQuestions, smartScope, syllabus),
+    [allVerifiedQuestions, smartScope, syllabus],
   );
 
   const smartStats = useMemo(
@@ -230,6 +243,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
       if (overrideScope) updateSmartScope(overrideScope);
       const result = selectNextSmartQuestion(allVerifiedQuestions, activeScope, {
         excludeQuestionId: null,
+        syllabus,
       });
       setSmartPool(result.pool);
       setSmartReason(result.reason);
@@ -238,12 +252,13 @@ export const StudioShell: React.FC<StudioShellProps> = ({
       setCourseStep('session');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [allVerifiedQuestions, smartScope, updateSmartScope],
+    [allVerifiedQuestions, smartScope, syllabus, updateSmartScope],
   );
 
   const handleDrawNextCourseQuestion = useCallback(() => {
     const result = selectNextSmartQuestion(allVerifiedQuestions, smartScope, {
       excludeQuestionId: courseQuestionId,
+      syllabus,
     });
     setSmartPool(result.pool);
     setSmartReason(result.reason);
@@ -252,7 +267,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
       setSessionCount((n) => n + 1);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [allVerifiedQuestions, smartScope, courseQuestionId]);
+  }, [allVerifiedQuestions, smartScope, syllabus, courseQuestionId]);
 
   // Fetch active question detail for Courses Step 2 focused session
   useEffect(() => {
@@ -342,6 +357,11 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   };
 
   const allModules = syllabus?.parts.flatMap((p) => p.modules) ?? [];
+  const difficultyTiers = useMemo(() => resolveDifficultyTiers(syllabus), [syllabus]);
+  const hasExtensionTier = useMemo(
+    () => difficultyTiers.some((t) => t.default_included === false),
+    [difficultyTiers],
+  );
 
   const renderQuestionWorkspace = (question: LearnerQuestionDetail | null): React.ReactNode => {
     if (!question) {
@@ -353,6 +373,9 @@ export const StudioShell: React.FC<StudioShellProps> = ({
     }
     if (question.type === 'sql_lab') {
       return <SqlLabWorkspace question={question} onProgressUpdated={handleProgressUpdated} />;
+    }
+    if (question.type === 'python_lab') {
+      return <PythonLabWorkspace question={question} onProgressUpdated={handleProgressUpdated} />;
     }
     if (question.type === 'mcq') {
       return <McqWorkspace question={question} onProgressUpdated={handleProgressUpdated} />;
@@ -443,7 +466,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
           ) : (
             <div className="user-pill" title="All practice runs locally in your browser">
               <span>Local Study</span>
-              <span className="role-badge">WASM SQL</span>
+              <span className="role-badge">WASM SQL &amp; Py</span>
             </div>
           )}
           <button
@@ -588,10 +611,11 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                       onChange={(e) => setTypeFilter(e.target.value)}
                     >
                       <option value="">All Types</option>
-                      <option value="sql_lab">SQL Lab</option>
                       <option value="mcq">MCQ</option>
-                      <option value="trace_table">Trace Table</option>
                       <option value="fill_in_the_blank">Fill-in-the-Blank</option>
+                      <option value="sql_lab">SQL Lab</option>
+                      <option value="python_lab">Python Lab</option>
+                      <option value="trace_table">Trace Table</option>
                       <option value="short_structured">Structured</option>
                     </select>
 
@@ -620,9 +644,11 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                       onChange={(e) => setDifficultyFilter(e.target.value)}
                     >
                       <option value="">All Levels</option>
-                      <option value="foundation">Foundation</option>
-                      <option value="dse_standard">DSE Standard</option>
-                      <option value="challenge">Challenge</option>
+                      {difficultyTiers.map((tier) => (
+                        <option key={tier.code} value={tier.code}>
+                          {tier.label}
+                        </option>
+                      ))}
                     </select>
 
                     <select
@@ -642,6 +668,26 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                       <option value="mastered">Mastered</option>
                     </select>
                   </div>
+
+                  {hasExtensionTier && (
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 7,
+                        fontSize: 12.5,
+                        color: 'var(--ink-secondary)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={practiceIncludeExtension}
+                        onChange={(e) => setPracticeIncludeExtension(e.target.checked)}
+                      />
+                      Include 5** Extension questions
+                    </label>
+                  )}
 
                   {syllabusFilter && (
                     <div className="row-between">
@@ -714,6 +760,9 @@ export const StudioShell: React.FC<StudioShellProps> = ({
                         <div className="chip-row" style={{ marginTop: 6 }}>
                           <span className="chip chip-accent">{q.syllabus}</span>
                           <span className="chip">{q.paper}</span>
+                          {q.difficulty === 'extension_5star' && (
+                            <span className="chip chip-extension">5** Ext</span>
+                          )}
                           {q.lastOutcome === 'wrong' && (
                             <span className="chip chip-warn">Review</span>
                           )}

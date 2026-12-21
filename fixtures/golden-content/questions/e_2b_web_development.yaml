@@ -46,20 +46,34 @@ questions:
         }
       });
     blanks:
-      - id: "1"
-        label: "Register click handler"
+      - id: "(1)"
         accepted_answers: ["addEventListener"]
         case_sensitive: true
-        hint: "Standard DOM method to attach an event listener."
-      - id: "2"
-        label: "Stop default browser submit"
+        trim_whitespace: true
+      - id: "(2)"
         accepted_answers: ["preventDefault"]
         case_sensitive: true
-        hint: "Method on the DOM Event object."
-      - id: "3"
-        label: "Read input text property"
+        trim_whitespace: true
+      - id: "(3)"
         accepted_answers: ["value"]
         case_sensitive: true
-        hint: "Property holding the current text inside an <input> element."
+        trim_whitespace: true
     explanation: |
       `addEventListener("click", ...)` binds the click handler cleanly without overwriting existing handlers, `event.preventDefault()` stops the form from reloading the page, and `element.value` returns the user's current text inside an `<input>` field.
+
+  - id: E2B-EXT-001
+    syllabus: E-2B.a
+    paper: P2B
+    type: fill_in_the_blank
+    difficulty: extension_5star
+    status: verified
+    exam_languages: ["en"]
+    prompt: |
+      On a Linux web server, setting file permissions so the owner has read/write (`6`), group has read-only (`4`), and others have no access (`0`) uses the octal command `chmod` ___(1)___ `config.php`.
+    blanks:
+      - id: "(1)"
+        accepted_answers: ["640", "0640"]
+        case_sensitive: false
+        trim_whitespace: true
+    explanation: |
+      Octal `6` (`4+2`) grants read and write to the owner, `4` grants read-only to the group, and `0` revokes all permissions for others.

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Award, CheckCircle2, Compass, Download, RotateCcw, Upload } from 'lucide-react';
+import { Award, CheckCircle2, Compass, Download, RotateCcw, Star, Upload } from 'lucide-react';
 import type { MasteryOverviewResponse } from '../../../shared/types';
 import { api } from '../api/client';
 
@@ -13,19 +13,20 @@ export const MasteryHeatmap: React.FC<MasteryHeatmapProps> = ({
   onProgressMutated,
 }) => {
   const [data, setData] = useState<MasteryOverviewResponse | null>(null);
+  const [includeExtension, setIncludeExtension] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadMastery = useCallback(async () => {
     try {
-      const res = await api.getMasteryOverview();
+      const res = await api.getMasteryOverview(includeExtension);
       setData(res);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load mastery data.');
     }
-  }, []);
+  }, [includeExtension]);
 
   useEffect(() => {
     void loadMastery();
@@ -117,6 +118,32 @@ export const MasteryHeatmap: React.FC<MasteryHeatmapProps> = ({
       )}
 
       {notice && <div className="banner banner-pass">{notice}</div>}
+
+      {(data.summary.extensionQuestionCount ?? 0) > 0 && (
+        <div className="card card-pad row-between">
+          <div>
+            <strong style={{ fontSize: 14 }}>
+              {includeExtension ? 'Core + 5** Extension Mastery' : 'Core HKDSE Syllabus Mastery'}
+            </strong>
+            <p className="muted" style={{ margin: '2px 0 0', fontSize: 13 }}>
+              {includeExtension
+                ? `Tracking all ${data.summary.totalQuestions} verified questions including ${data.summary.extensionQuestionCount} optional 5** Extension stretch items.`
+                : `Tracking the ${data.summary.totalQuestions} core syllabus questions. Enable 5** Extension to include ${data.summary.extensionQuestionCount} optional stretch items.`}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={includeExtension}
+            className={`ext-toggle-btn ${includeExtension ? 'active' : ''}`}
+            onClick={() => setIncludeExtension((v) => !v)}
+          >
+            <Star size={12} />
+            <span>5** Extension (+{data.summary.extensionQuestionCount})</span>
+            <span className="ext-toggle-state">{includeExtension ? 'ON' : 'OFF'}</span>
+          </button>
+        </div>
+      )}
 
       <div className="kpi-grid">
         <div className="card kpi-card">

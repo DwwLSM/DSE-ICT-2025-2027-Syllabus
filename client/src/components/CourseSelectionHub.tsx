@@ -13,12 +13,15 @@ import {
   Scale,
   Shuffle,
   Sparkles,
+  Star,
   Terminal,
   Workflow,
 } from 'lucide-react';
 import {
   computeScopeStats,
   extractModuleCode,
+  resolveDifficultyTiers,
+  resolveExtensionTierCodes,
 } from '../../../shared/smartPractice.js';
 import type {
   ScopeProgressStats,
@@ -32,8 +35,22 @@ import type {
   SyllabusTree,
 } from '../../../shared/types';
 
-function resolveModuleIcon(iconName?: string): React.ReactNode {
-  switch ((iconName ?? '').trim().toLowerCase()) {
+const FALLBACK_ICON_CYCLE = [
+  'layers',
+  'cpu',
+  'globe',
+  'workflow',
+  'scale',
+  'database',
+  'terminal',
+  'code',
+] as const;
+
+function resolveModuleIcon(iconName?: string, fallbackIndex = 0): React.ReactNode {
+  const key =
+    (iconName ?? '').trim().toLowerCase() ||
+    FALLBACK_ICON_CYCLE[fallbackIndex % FALLBACK_ICON_CYCLE.length];
+  switch (key) {
     case 'cpu':
       return <Cpu size={16} />;
     case 'globe':
@@ -57,17 +74,11 @@ function resolveModuleIcon(iconName?: string): React.ReactNode {
 const TYPE_OPTIONS: Array<{ value: '' | QuestionType; label: string }> = [
   { value: '', label: 'All Types' },
   { value: 'mcq', label: 'MCQ' },
-  { value: 'sql_lab', label: 'SQL Lab' },
-  { value: 'trace_table', label: 'Trace Table' },
   { value: 'fill_in_the_blank', label: 'Fill-in-the-Blank' },
+  { value: 'sql_lab', label: 'SQL Lab' },
+  { value: 'python_lab', label: 'Python Lab' },
+  { value: 'trace_table', label: 'Trace Table' },
   { value: 'short_structured', label: 'Structured' },
-];
-
-const DIFFICULTY_OPTIONS: Array<{ value: '' | Difficulty; label: string }> = [
-  { value: '', label: 'All Levels' },
-  { value: 'foundation', label: 'Foundation' },
-  { value: 'dse_standard', label: 'DSE Standard' },
-  { value: 'challenge', label: 'Challenge' },
 ];
 
 const POOL_BADGE: Record<
@@ -122,15 +133,43 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
 }) => {
   const isAllModules = scope.modules.length === 0;
   const selectedSet = useMemo(() => new Set(scope.modules), [scope.modules]);
+  const includeExtension = scope.includeExtension === true;
+
+  const difficultyTiers = useMemo(() => resolveDifficultyTiers(syllabus), [syllabus]);
+  const coreTiers = useMemo(
+    () => difficultyTiers.filter((t) => t.default_included !== false),
+    [difficultyTiers],
+  );
+  const extensionTiers = useMemo(
+    () => difficultyTiers.filter((t) => t.default_included === false),
+    [difficultyTiers],
+  );
+  const extensionCodeSet = useMemo(
+    () => new Set<Difficulty>(resolveExtensionTierCodes(syllabus)),
+    [syllabus],
+  );
+
+  const totalExtensionCount = useMemo(
+    () => allVerifiedQuestions.filter((q) => extensionCodeSet.has(q.difficulty)).length,
+    [allVerifiedQuestions, extensionCodeSet],
+  );
+
+  const activeTierQuestions = useMemo(
+    () =>
+      includeExtension
+        ? allVerifiedQuestions
+        : allVerifiedQuestions.filter((q) => !extensionCodeSet.has(q.difficulty)),
+    [allVerifiedQuestions, includeExtension, extensionCodeSet],
+  );
 
   const allBankStats = useMemo(
-    () => computeScopeStats(allVerifiedQuestions),
-    [allVerifiedQuestions],
+    () => computeScopeStats(activeTierQuestions),
+    [activeTierQuestions],
   );
 
   const perModuleStats = useMemo(() => {
     const grouped = new Map<string, QuestionSummary[]>();
-    for (const q of allVerifiedQuestions) {
+    for (const q of activeTierQuestions) {
       const mod = extractModuleCode(q.syllabus);
       const list = grouped.get(mod) ?? [];
       list.push(q);
@@ -141,7 +180,7 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
       result.set(mod, computeScopeStats(list));
     }
     return result;
-  }, [allVerifiedQuestions]);
+  }, [activeTierQuestions]);
 
   const toggleModule = (modCode: string): void => {
     const next = new Set(scope.modules);
@@ -153,20 +192,40 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
     onChangeScope({ ...scope, modules: Array.from(next).sort() });
   };
 
+  const handleToggleExtension = (): void => {
+    const nextEnabled = !includeExtension;
+    const currentDiff = scope.difficulties?.[0];
+    const clearingExtensionFilter =
+      !nextEnabled && currentDiff !== undefined && extensionCodeSet.has(currentDiff);
+    onChangeScope({
+      ...scope,
+      includeExtension: nextEnabled,
+      difficulties: clearingExtensionFilter ? undefined : scope.difficulties,
+    });
+  };
+
   const activeType = scope.types?.[0] ?? '';
   const activeDifficulty = scope.difficulties?.[0] ?? '';
+  const visibleDifficultyTiers = includeExtension ? difficultyTiers : coreTiers;
 
   const scopeTitle = isAllModules
     ? `All Modules (${scopeStats.total} questions)`
     : `${scope.modules.join(', ')} (${scopeStats.total} questions)`;
 
   const partsSummary = useMemo(() => {
+    const tierNote = includeExtension
+      ? 'Core + 5** Extension'
+      : totalExtensionCount > 0
+        ? `Core Syllabus (+${totalExtensionCount} optional 5** Extension)`
+        : 'Verified Bank';
     if (!syllabus || syllabus.parts.length === 0) {
-      return `${allBankStats.total} verified questions`;
+      return `${allBankStats.total} verified questions · ${tierNote}`;
     }
     const labels = syllabus.parts.map((p) => `${p.name} (${p.modules.length})`);
-    return `${labels.join(' + ')} · ${allBankStats.total} verified questions`;
-  }, [syllabus, allBankStats.total]);
+    return `${labels.join(' + ')} · ${allBankStats.total} questions (${tierNote})`;
+  }, [syllabus, allBankStats.total, includeExtension, totalExtensionCount]);
+
+  let moduleRenderIndex = 0;
 
   return (
     <div className="stack-md">
@@ -179,7 +238,7 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
             </span>
             <h1 className="course-hub-title">Choose Your Study Scope</h1>
             <p className="muted" style={{ margin: 0, maxWidth: 640 }}>
-              Practice across all {allBankStats.total} verified questions or tailor your study
+              Practice across {allBankStats.total} verified questions or tailor your study
               modules below. Unseen and previously missed questions are automatically prioritized
               first.
             </p>
@@ -200,7 +259,14 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
         {/* Active Scope Summary & Progress Strip */}
         <div className="course-hub-summary">
           <div className="row-between">
-            <strong style={{ fontSize: 13.5 }}>Selected Scope: {scopeTitle}</strong>
+            <div className="row-gap" style={{ gap: 8 }}>
+              <strong style={{ fontSize: 13.5 }}>Selected Scope: {scopeTitle}</strong>
+              {includeExtension && extensionTiers.length > 0 && (
+                <span className="chip chip-extension">
+                  <Star size={11} /> 5** Extension ON
+                </span>
+              )}
+            </div>
             <div className="scope-stats-row" aria-label="Selected scope progress">
               <span className="scope-stat">
                 <span className="stat-dot stat-dot-unseen" />
@@ -224,7 +290,7 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
           </div>
         </div>
 
-        {/* Data-Driven Scope Presets + Compact Type & Difficulty Filter Pills */}
+        {/* Data-Driven Scope Presets + Compact Type, Difficulty & 5** Extension Toggle */}
         <div className="course-filter-rows">
           {syllabus && syllabus.parts.length > 0 && (
             <div className="filter-pill-row">
@@ -284,22 +350,50 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
           <div className="filter-pill-row">
             <span className="filter-pill-label">Difficulty</span>
             <div className="filter-pill-group" role="group" aria-label="Filter by difficulty">
-              {DIFFICULTY_OPTIONS.map((opt) => (
+              <button
+                type="button"
+                className={`filter-pill ${activeDifficulty === '' ? 'active' : ''}`}
+                aria-pressed={activeDifficulty === ''}
+                onClick={() => onChangeScope({ ...scope, difficulties: undefined })}
+              >
+                {includeExtension ? 'All Levels' : 'All Core Levels'}
+              </button>
+              {visibleDifficultyTiers.map((tier) => (
                 <button
-                  key={opt.label}
+                  key={tier.code}
                   type="button"
-                  className={`filter-pill ${activeDifficulty === opt.value ? 'active' : ''}`}
-                  aria-pressed={activeDifficulty === opt.value}
+                  className={`filter-pill ${activeDifficulty === tier.code ? 'active' : ''}`}
+                  aria-pressed={activeDifficulty === tier.code}
+                  title={tier.description}
                   onClick={() =>
                     onChangeScope({
                       ...scope,
-                      difficulties: opt.value ? [opt.value] : undefined,
+                      difficulties: [tier.code],
+                      includeExtension:
+                        extensionCodeSet.has(tier.code) ? true : scope.includeExtension,
                     })
                   }
                 >
-                  {opt.label}
+                  {tier.label}
                 </button>
               ))}
+
+              {extensionTiers.length > 0 && totalExtensionCount > 0 && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={includeExtension}
+                  className={`ext-toggle-btn ${includeExtension ? 'active' : ''}`}
+                  title={extensionTiers.map((t) => t.description).join(' ')}
+                  onClick={handleToggleExtension}
+                >
+                  <Star size={12} />
+                  <span>
+                    {extensionTiers[0]?.label ?? '5** Extension'} (+{totalExtensionCount})
+                  </span>
+                  <span className="ext-toggle-state">{includeExtension ? 'ON' : 'OFF'}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -367,6 +461,7 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
 
             <div className="course-card-grid">
               {part.modules.map((mod) => {
+                const idxForIcon = moduleRenderIndex++;
                 const selected = selectedSet.has(mod.code);
                 const st = perModuleStats.get(mod.code) ?? {
                   total: 0,
@@ -388,7 +483,9 @@ export const CourseSelectionHub: React.FC<CourseSelectionHubProps> = ({
                   >
                     <div className="row-between" style={{ width: '100%' }}>
                       <div className="row-gap">
-                        <span className="course-card-icon">{resolveModuleIcon(mod.icon)}</span>
+                        <span className="course-card-icon">
+                          {resolveModuleIcon(mod.icon, idxForIcon)}
+                        </span>
                         <span className="q-id" style={{ fontSize: 13 }}>
                           {mod.code}
                         </span>
@@ -482,6 +579,11 @@ export const FocusedSessionBar: React.FC<FocusedSessionBarProps> = ({
             <ArrowLeft size={14} /> Change Course
           </button>
           <span className="chip chip-accent">{scopeLabel}</span>
+          {scope.includeExtension && (
+            <span className="chip chip-extension">
+              <Star size={11} /> 5** Ext
+            </span>
+          )}
           <span className="chip">Question #{sessionNumber}</span>
           {pool !== 'empty' && (
             <span className={badge.className} data-smart-pool={pool}>

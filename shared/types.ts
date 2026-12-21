@@ -2,9 +2,9 @@
  * Shared Domain Contracts & Compile-Time Locks
  *
  * State Invariants:
- * - Every Question is a closed discriminated union over `type` (`mcq | sql_lab | trace_table | short_structured`).
- * - Field names strictly mirror `schemas/question.schema.json` and `syllabus.yaml` (1-to-1 compatibility).
- * - Public student payloads (`PublicQuestion`) never leak answer keys (`answer`, `reference_sql`, `expected_rows`) before grading unless explicitly requested after submission or for authorized preview.
+ * - Every Question is a closed discriminated union over `type` (`mcq | sql_lab | trace_table | short_structured | fill_in_the_blank | python_lab`).
+ * - Field names strictly mirror `schemas/question.schema.json` and `syllabus.yaml` (1-to-1 compatibility, including v3 `schema_version: "3.0"`).
+ * - Public student payloads (`LearnerQuestionDetail`) never leak answer keys (`answer`, `reference_sql`, `expected_rows`, `accepted_answers`, `reference_solution`, hidden `test_cases`) before grading/reveal.
  *
  * Ownership & Boundaries:
  * - Pure TypeScript types only; zero runtime dependencies, zero I/O, imported by both `server/` and `client/`.
@@ -23,8 +23,9 @@ export type QuestionType =
   | 'sql_lab'
   | 'trace_table'
   | 'short_structured'
-  | 'fill_in_the_blank';
-export type Difficulty = 'foundation' | 'dse_standard' | 'challenge';
+  | 'fill_in_the_blank'
+  | 'python_lab';
+export type Difficulty = 'foundation' | 'dse_standard' | 'challenge' | 'extension_5star';
 export type QuestionStatus = 'draft' | 'verified';
 export type McqOptionKey = 'A' | 'B' | 'C' | 'D';
 export type UserRole = 'student' | 'teacher' | 'admin';
@@ -54,11 +55,20 @@ export interface SyllabusPart {
   modules: SyllabusModule[];
 }
 
+export interface SyllabusDifficultyTier {
+  code: Difficulty;
+  label: string;
+  description: string;
+  default_included: boolean;
+}
+
 export interface SyllabusTree {
+  schema_version?: string;
   version: string;
   title: string;
   authority: string;
   parts: SyllabusPart[];
+  difficulty_tiers?: SyllabusDifficultyTier[];
 }
 
 export interface QuestionBase {
@@ -114,6 +124,7 @@ export interface ShortStructuredQuestion extends QuestionBase {
   marking_scheme: MarkingSchemePoint[];
   sample_answer: string;
   common_pitfalls?: string[];
+  explanation?: string;
 }
 
 export interface FillBlankSpec {
@@ -133,12 +144,29 @@ export interface FillInTheBlankQuestion extends QuestionBase {
   explanation: string;
 }
 
+export interface PythonTestCase {
+  name: string;
+  call: string;
+  expected_return: string;
+  hidden: boolean;
+}
+
+export interface PythonLabQuestion extends QuestionBase {
+  type: 'python_lab';
+  starter_code: string;
+  reference_solution: string;
+  test_cases: PythonTestCase[];
+  hints?: string[];
+  explanation: string;
+}
+
 export type Question =
   | McqQuestion
   | SqlLabQuestion
   | TraceTableQuestion
   | ShortStructuredQuestion
-  | FillInTheBlankQuestion;
+  | FillInTheBlankQuestion
+  | PythonLabQuestion;
 
 /** Question summary for sidebar/catalog browsing */
 export interface QuestionSummary {
@@ -166,6 +194,12 @@ export interface LearnerFillBlankSpec {
   trim_whitespace: boolean;
 }
 
+export interface LearnerPythonTestCase {
+  name: string;
+  call: string;
+  expected_return: string;
+}
+
 /** Question detail returned to learner workspace (answer keys withheld until graded/revealed) */
 export type LearnerQuestionDetail =
   | Omit<McqQuestion, 'answer' | 'explanation' | 'distractor_notes'>
@@ -179,9 +213,14 @@ export type LearnerQuestionDetail =
   | (Omit<TraceTableQuestion, 'expected_rows' | 'explanation'> & {
       expected_row_count: number;
     })
-  | Omit<ShortStructuredQuestion, 'marking_scheme' | 'sample_answer' | 'common_pitfalls'>
+  | Omit<ShortStructuredQuestion, 'marking_scheme' | 'sample_answer' | 'common_pitfalls' | 'explanation'>
   | (Omit<FillInTheBlankQuestion, 'blanks' | 'explanation'> & {
       blanks: LearnerFillBlankSpec[];
+    })
+  | (Omit<PythonLabQuestion, 'reference_solution' | 'test_cases' | 'explanation'> & {
+      visibleTestCases: LearnerPythonTestCase[];
+      hiddenTestCount: number;
+      totalTestCount: number;
     });
 
 export type SqlCellValue = string | number | null;
@@ -305,6 +344,63 @@ export interface FillBlankGradeResponse {
   explanation: string;
 }
 
+export type PythonRuntimeStatus = 'idle' | 'loading' | 'ready' | 'unavailable';
+
+export interface PythonRuntimeState {
+  status: PythonRuntimeStatus;
+  error?: string | null;
+}
+
+export interface PythonTestCaseResult {
+  name: string;
+  hidden: boolean;
+  passed: boolean;
+  call?: string;
+  expectedRepr?: string;
+  actualRepr?: string;
+  error?: string;
+}
+
+export interface PythonRunResponse {
+  ok: boolean;
+  runtimeUnavailable?: boolean;
+  timedOut?: boolean;
+  stdout: string;
+  error?: string;
+  durationMs: number;
+  testResults: PythonTestCaseResult[];
+}
+
+export interface PythonGradeResponse {
+  attemptId: number;
+  correct: boolean;
+  score: number;
+  maxScore: number;
+  mode: 'pyodide' | 'self_check';
+  stdout: string;
+  error?: string;
+  timedOut?: boolean;
+  runtimeUnavailable?: boolean;
+  durationMs: number;
+  testResults: PythonTestCaseResult[];
+  referenceSolution?: string;
+  explanation?: string;
+}
+
+export interface PythonRevealResponse {
+  questionId: string;
+  reference_solution: string;
+  test_cases: PythonTestCase[];
+  explanation: string;
+}
+
+export interface PythonSelfCheckResponse {
+  attemptId: number;
+  isCorrect: boolean;
+  score: number;
+  maxScore: number;
+}
+
 export interface DatasetTableSchema {
   name: string;
   columns: Array<{
@@ -406,6 +502,8 @@ export interface MasteryOverviewResponse {
     attemptedQuestions: number;
     masteredQuestions: number;
     overallMasteryPercent: number;
+    includesExtension?: boolean;
+    extensionQuestionCount?: number;
   };
 }
 

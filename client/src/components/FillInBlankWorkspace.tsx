@@ -1,5 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Lightbulb, Send, XCircle } from 'lucide-react';
+import { formatBlankBadge, splitBlankPlaceholders } from '../../../shared/fillBlankHelpers.js';
+import { formatDifficultyLabel } from '../../../shared/smartPractice.js';
 import type { FillBlankGradeResponse, LearnerQuestionDetail } from '../../../shared/types';
 import { api } from '../api/client';
 import { MarkdownView } from './MarkdownView';
@@ -10,8 +12,6 @@ export interface FillInBlankWorkspaceProps {
   question: FillBlankDetail;
   onProgressUpdated: () => void;
 }
-
-const PLACEHOLDER_RE = /___\(([^)]+)\)___/g;
 
 export const FillInBlankWorkspace: React.FC<FillInBlankWorkspaceProps> = ({
   question,
@@ -44,6 +44,22 @@ export const FillInBlankWorkspace: React.FC<FillInBlankWorkspaceProps> = ({
     }
     return map;
   }, [result]);
+
+  const indexById = useMemo(() => {
+    const map = new Map<string, number>();
+    question.blanks.forEach((b, idx) => map.set(b.id, idx));
+    return map;
+  }, [question.blanks]);
+
+  const focusBlank = useCallback(
+    (blankId: string): void => {
+      const idx = indexById.get(blankId);
+      if (idx !== undefined) {
+        inputRefs.current[idx]?.focus();
+      }
+    },
+    [indexById],
+  );
 
   const handleAnswerChange = (blankId: string, val: string): void => {
     setAnswers((prev) => ({ ...prev, [blankId]: val }));
@@ -84,40 +100,39 @@ export const FillInBlankWorkspace: React.FC<FillInBlankWorkspaceProps> = ({
     });
   };
 
-  const renderHighlightedCode = (code: string): React.ReactNode[] => {
-    const nodes: React.ReactNode[] = [];
-    PLACEHOLDER_RE.lastIndex = 0;
-    let last = 0;
-    let match: RegExpExecArray | null;
-    let key = 0;
+  const renderSegmentedText = useCallback(
+    (text: string): React.ReactNode => {
+      const segments = splitBlankPlaceholders(text, question.blanks);
+      return segments.map((seg, idx) => {
+        if (seg.kind === 'text') {
+          return <React.Fragment key={idx}>{seg.value}</React.Fragment>;
+        }
+        const val = (answers[seg.blankId] ?? '').trim();
+        const graded = resultById.get(seg.blankId);
+        let pillClass = 'fitb-code-pill';
+        if (graded) {
+          pillClass += graded.matched ? ' pass' : ' fail';
+        } else if (val) {
+          pillClass += ' filled';
+        }
 
-    while ((match = PLACEHOLDER_RE.exec(code)) !== null) {
-      if (match.index > last) {
-        nodes.push(code.slice(last, match.index));
-      }
-      const blankId = match[1]?.trim() ?? '';
-      const val = (answers[blankId] ?? '').trim();
-      const graded = resultById.get(blankId);
-      let pillClass = 'fitb-code-pill';
-      if (graded) {
-        pillClass += graded.matched ? ' pass' : ' fail';
-      } else if (val) {
-        pillClass += ' filled';
-      }
+        return (
+          <button
+            key={idx}
+            type="button"
+            className={pillClass}
+            title={`Jump to Blank ${seg.badge}`}
+            onClick={() => focusBlank(seg.blankId)}
+          >
+            {val ? `${seg.badge} ${val}` : `___${seg.badge}___`}
+          </button>
+        );
+      });
+    },
+    [question.blanks, answers, resultById, focusBlank],
+  );
 
-      nodes.push(
-        <span key={key++} className={pillClass} title={`Blank (${blankId})`}>
-          {val ? `(${blankId}) ${val}` : `___(${blankId})___`}
-        </span>,
-      );
-      last = match.index + match[0].length;
-    }
-
-    if (last < code.length) {
-      nodes.push(code.slice(last));
-    }
-    return nodes;
-  };
+  const isExtension = question.difficulty === 'extension_5star';
 
   return (
     <div className="card card-pad stack-md">
@@ -125,20 +140,22 @@ export const FillInBlankWorkspace: React.FC<FillInBlankWorkspaceProps> = ({
         <div className="chip-row">
           <span className="chip chip-accent">{question.syllabus}</span>
           <span className="chip">{question.paper}</span>
-          <span className="chip">{question.difficulty.replace('_', ' ')}</span>
+          <span className={`chip ${isExtension ? 'chip-extension' : ''}`}>
+            {formatDifficultyLabel(question.difficulty)}
+          </span>
           <span className="chip">Fill-in-the-Blank ({question.blanks.length})</span>
           {question.status === 'draft' && <span className="chip chip-warn">Draft Preview</span>}
         </div>
         <span className="q-id">{question.id}</span>
       </div>
 
-      <MarkdownView content={question.prompt} />
+      <MarkdownView content={question.prompt} renderTextSegment={renderSegmentedText} />
 
       {question.code && (
         <div className="stack-xs">
           <strong style={{ fontSize: 13 }}>Code / Template</strong>
           <pre className="trace-code-box fitb-code-box">
-            <code>{renderHighlightedCode(question.code.trimEnd())}</code>
+            <code>{renderSegmentedText(question.code.trimEnd())}</code>
           </pre>
         </div>
       )}
@@ -147,6 +164,7 @@ export const FillInBlankWorkspace: React.FC<FillInBlankWorkspaceProps> = ({
         <strong style={{ fontSize: 13.5 }}>Fill in Each Blank</strong>
         <div className="fitb-inputs-grid">
           {question.blanks.map((blank, idx) => {
+            const badge = formatBlankBadge(blank.id);
             const graded = resultById.get(blank.id);
             const showHint = revealedHints.has(blank.id);
             let inputClass = 'input fitb-input';
@@ -157,11 +175,18 @@ export const FillInBlankWorkspace: React.FC<FillInBlankWorkspaceProps> = ({
             return (
               <div key={blank.id} className="fitb-row">
                 <div className="row-between">
-                  <label className="field-label" htmlFor={`fitb-${question.id}-${blank.id}`} style={{ marginBottom: 0 }}>
-                    <span className="fitb-num-badge">({blank.id})</span>{' '}
-                    {blank.label ?? `Blank ${blank.id}`}
+                  <label
+                    className="field-label"
+                    htmlFor={`fitb-${question.id}-${idx}`}
+                    style={{ marginBottom: 0 }}
+                  >
+                    <span className="fitb-num-badge">{badge}</span>{' '}
+                    {blank.label ?? 'Answer'}
                     {blank.case_sensitive && (
-                      <span className="muted" style={{ fontWeight: 500, fontSize: 11.5, marginLeft: 6 }}>
+                      <span
+                        className="muted"
+                        style={{ fontWeight: 500, fontSize: 11.5, marginLeft: 6 }}
+                      >
                         (case-sensitive)
                       </span>
                     )}
@@ -183,14 +208,14 @@ export const FillInBlankWorkspace: React.FC<FillInBlankWorkspaceProps> = ({
                     ref={(el) => {
                       inputRefs.current[idx] = el;
                     }}
-                    id={`fitb-${question.id}-${blank.id}`}
+                    id={`fitb-${question.id}-${idx}`}
                     type="text"
                     className={inputClass}
                     spellCheck={false}
                     autoCapitalize="off"
                     autoComplete="off"
                     autoCorrect="off"
-                    placeholder={`Enter answer for (${blank.id})…`}
+                    placeholder={`Enter answer for ${badge}…`}
                     value={answers[blank.id] ?? ''}
                     onChange={(e) => handleAnswerChange(blank.id, e.target.value)}
                     onKeyDown={(e) => handleKeyDown(e, idx)}

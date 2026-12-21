@@ -22,6 +22,7 @@ import type {
   FillBlankGradeResponse,
   McqGradeResponse,
   McqOptionKey,
+  PythonRevealResponse,
   Question,
   SqlGradeResponse,
   StructuredRevealResponse,
@@ -333,6 +334,99 @@ export function createPracticeRouter(
       ...result,
     };
     res.json(payload);
+  });
+
+  router.post('/python/harness', requireCsrf, (req, res) => {
+    const user = req.authUser!;
+    const { questionId } = req.body as { questionId?: unknown };
+
+    const q = resolveVisibleQuestion(contentManager, questionId, user.role);
+    if (!q || q.type !== 'python_lab') {
+      res.status(404).json({ error: 'Python Lab question not found.' });
+      return;
+    }
+
+    res.json({
+      questionId: q.id,
+      test_cases: q.test_cases,
+    });
+  });
+
+  router.post('/python/reveal', requireCsrf, (req, res) => {
+    const user = req.authUser!;
+    const { questionId } = req.body as { questionId?: unknown };
+
+    const q = resolveVisibleQuestion(contentManager, questionId, user.role);
+    if (!q || q.type !== 'python_lab') {
+      res.status(404).json({ error: 'Python Lab question not found.' });
+      return;
+    }
+
+    const payload: PythonRevealResponse = {
+      questionId: q.id,
+      reference_solution: q.reference_solution,
+      test_cases: q.test_cases,
+      explanation: q.explanation,
+    };
+    res.json(payload);
+  });
+
+  router.post('/python/record', requireCsrf, (req, res) => {
+    const user = req.authUser!;
+    const { questionId, code, mode, passedCount, totalCount, isCorrect, revealSolution } = req.body as {
+      questionId?: unknown;
+      code?: unknown;
+      mode?: unknown;
+      passedCount?: unknown;
+      totalCount?: unknown;
+      isCorrect?: unknown;
+      revealSolution?: unknown;
+    };
+
+    const q = resolveVisibleQuestion(contentManager, questionId, user.role);
+    if (!q || q.type !== 'python_lab') {
+      res.status(404).json({ error: 'Python Lab question not found.' });
+      return;
+    }
+
+    const normalizedMode = mode === 'self_check' ? 'self_check' : 'pyodide';
+    const maxScore = Math.max(1, q.test_cases.length);
+    const sanitizedCode = typeof code === 'string' ? code.slice(0, 20000) : '';
+
+    let score: number;
+    let correct: boolean;
+    if (normalizedMode === 'self_check') {
+      correct = Boolean(isCorrect);
+      score = correct ? maxScore : 0;
+    } else {
+      const rawPassed = typeof passedCount === 'number' && Number.isFinite(passedCount) ? passedCount : 0;
+      const rawTotal = typeof totalCount === 'number' && Number.isFinite(totalCount) && totalCount > 0 ? totalCount : maxScore;
+      score = Math.max(0, Math.min(maxScore, Math.round(rawPassed)));
+      correct = rawTotal >= maxScore && score === maxScore && Boolean(isCorrect ?? true);
+    }
+
+    const attemptId = store.recordAttempt({
+      userId: user.id,
+      questionId: q.id,
+      syllabusCode: q.syllabus,
+      questionType: 'python_lab',
+      isCorrect: correct,
+      score,
+      maxScore,
+      payload: { code: sanitizedCode, mode: normalizedMode },
+      feedback: { mode: normalizedMode, score, maxScore },
+    });
+
+    const showModelSolution = correct || Boolean(revealSolution);
+    res.json({
+      attemptId,
+      correct,
+      score,
+      maxScore,
+      mode: normalizedMode,
+      referenceSolution: showModelSolution ? q.reference_solution : undefined,
+      explanation: showModelSolution ? q.explanation : undefined,
+    });
   });
 
   return router;

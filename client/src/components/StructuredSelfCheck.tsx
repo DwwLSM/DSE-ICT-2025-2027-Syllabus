@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, ClipboardCheck, Eye } from 'lucide-react';
+import { formatDifficultyLabel } from '../../../shared/smartPractice.js';
 import type {
   LearnerQuestionDetail,
   StructuredRevealResponse,
@@ -86,7 +87,9 @@ export const StructuredSelfCheck: React.FC<StructuredSelfCheckProps> = ({
         <div className="chip-row">
           <span className="chip chip-accent">{question.syllabus}</span>
           <span className="chip">{question.paper}</span>
-          <span className="chip">{question.difficulty.replace('_', ' ')}</span>
+          <span className={`chip ${question.difficulty === 'extension_5star' ? 'chip-extension' : ''}`}>
+            {formatDifficultyLabel(question.difficulty)}
+          </span>
           <span className="chip">Structured ({question.marks} marks)</span>
           {question.status === 'draft' && <span className="chip chip-warn">Draft Preview</span>}
         </div>

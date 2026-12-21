@@ -47,6 +47,9 @@ export function createContentRouter(
     const canPreviewDrafts = user.role === 'teacher' || user.role === 'admin';
     const includeDrafts = canPreviewDrafts && String(req.query.includeDrafts ?? '').toLowerCase() === 'true';
 
+    const rawExt = String(req.query.includeExtension ?? '').toLowerCase();
+    const includeExtension = rawExt === 'false' ? false : rawExt === 'true' ? true : undefined;
+
     const stats = store.getUserQuestionStats(user.id);
     const filtered = filterQuestionSummaries(snap.questions, stats, {
       module: typeof req.query.module === 'string' ? req.query.module : undefined,
@@ -56,6 +59,8 @@ export function createContentRouter(
       difficulty: typeof req.query.difficulty === 'string' ? req.query.difficulty : undefined,
       q: typeof req.query.q === 'string' ? req.query.q : undefined,
       includeDrafts,
+      includeExtension,
+      syllabusTree: snap.syllabus,
     });
 
     res.json({ questions: filtered, includeDrafts });
