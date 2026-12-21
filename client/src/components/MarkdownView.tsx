@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { parseExamMarkdown } from '../../../shared/examMarkdown.js';
 
 function renderInline(text: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
@@ -28,144 +29,96 @@ function renderInline(text: string): React.ReactNode[] {
   return nodes;
 }
 
-function isTableSeparator(line: string): boolean {
-  return /^\s*\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/.test(line);
-}
-
-function splitTableRow(line: string): string[] {
-  const cleaned = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  return cleaned.split('|').map((cell) => cell.trim());
+function renderLines(lines: readonly string[]): React.ReactNode {
+  return lines.map((line, idx) => (
+    <React.Fragment key={idx}>
+      {idx > 0 && <br />}
+      {renderInline(line)}
+    </React.Fragment>
+  ));
 }
 
 export const MarkdownView: React.FC<{ content: string; className?: string }> = ({
   content,
   className = '',
 }) => {
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
-  const blocks: React.ReactNode[] = [];
-  let i = 0;
-  let blockKey = 0;
+  const blocks = useMemo(() => parseExamMarkdown(content), [content]);
 
-  while (i < lines.length) {
-    const line = lines[i] ?? '';
+  return (
+    <div className={`md-content ${className}`.trim()}>
+      {blocks.map((block, idx) => {
+        switch (block.kind) {
+          case 'heading':
+            if (block.level === 1) return <h1 key={idx}>{renderInline(block.text)}</h1>;
+            if (block.level === 2) return <h2 key={idx}>{renderInline(block.text)}</h2>;
+            return <h3 key={idx}>{renderInline(block.text)}</h3>;
 
-    if (line.trim() === '') {
-      i += 1;
-      continue;
-    }
+          case 'code':
+            return (
+              <pre key={idx}>
+                <code>{block.code}</code>
+              </pre>
+            );
 
-    // Fenced code block
-    if (line.trim().startsWith('```')) {
-      const codeLines: string[] = [];
-      i += 1;
-      while (i < lines.length && !(lines[i] ?? '').trim().startsWith('```')) {
-        codeLines.push(lines[i] ?? '');
-        i += 1;
-      }
-      i += 1;
-      blocks.push(
-        <pre key={blockKey++}>
-          <code>{codeLines.join('\n')}</code>
-        </pre>,
-      );
-      continue;
-    }
+          case 'table':
+            return (
+              <div key={idx} className="md-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      {block.headers.map((h, hIdx) => (
+                        <th key={hIdx}>{renderInline(h)}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {block.rows.map((row, rIdx) => (
+                      <tr key={rIdx}>
+                        {block.headers.map((_, cIdx) => (
+                          <td key={cIdx}>{renderInline(row[cIdx] ?? '')}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
 
-    // Pipe table
-    if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1] ?? '')) {
-      const headers = splitTableRow(line);
-      i += 2;
-      const bodyRows: string[][] = [];
-      while (i < lines.length && (lines[i] ?? '').includes('|') && (lines[i] ?? '').trim() !== '') {
-        bodyRows.push(splitTableRow(lines[i] ?? ''));
-        i += 1;
-      }
-      blocks.push(
-        <div key={blockKey++} className="md-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                {headers.map((h, idx) => (
-                  <th key={idx}>{renderInline(h)}</th>
+          case 'list':
+            return block.ordered ? (
+              <ol key={idx}>
+                {block.items.map((item, iIdx) => (
+                  <li key={iIdx}>{renderInline(item)}</li>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {bodyRows.map((row, rIdx) => (
-                <tr key={rIdx}>
-                  {headers.map((_, cIdx) => (
-                    <td key={cIdx}>{renderInline(row[cIdx] ?? '')}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>,
-      );
-      continue;
-    }
+              </ol>
+            ) : (
+              <ul key={idx}>
+                {block.items.map((item, iIdx) => (
+                  <li key={iIdx}>{renderInline(item)}</li>
+                ))}
+              </ul>
+            );
 
-    // Headings
-    const headingMatch = /^(#{1,3})\s+(.+)$/.exec(line.trim());
-    if (headingMatch) {
-      const level = headingMatch[1]?.length ?? 2;
-      const text = headingMatch[2] ?? '';
-      if (level === 1) blocks.push(<h1 key={blockKey++}>{renderInline(text)}</h1>);
-      else if (level === 2) blocks.push(<h2 key={blockKey++}>{renderInline(text)}</h2>);
-      else blocks.push(<h3 key={blockKey++}>{renderInline(text)}</h3>);
-      i += 1;
-      continue;
-    }
+          case 'subpart':
+            return (
+              <div
+                key={idx}
+                className={`md-subpart ${block.level === 'roman' ? 'md-subpart-roman' : ''} ${
+                  block.lines.length === 0 ? 'md-subpart-header-only' : ''
+                }`.trim()}
+                data-subpart={block.label}
+              >
+                <span className="md-subpart-label">{block.label}</span>
+                {block.lines.length > 0 && (
+                  <div className="md-subpart-body">{renderLines(block.lines)}</div>
+                )}
+              </div>
+            );
 
-    // Unordered list
-    if (/^\s*[-*]\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i] ?? '')) {
-        items.push((lines[i] ?? '').replace(/^\s*[-*]\s+/, ''));
-        i += 1;
-      }
-      blocks.push(
-        <ul key={blockKey++}>
-          {items.map((item, idx) => (
-            <li key={idx}>{renderInline(item)}</li>
-          ))}
-        </ul>,
-      );
-      continue;
-    }
-
-    // Ordered list
-    if (/^\s*\d+\.\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i] ?? '')) {
-        items.push((lines[i] ?? '').replace(/^\s*\d+\.\s+/, ''));
-        i += 1;
-      }
-      blocks.push(
-        <ol key={blockKey++}>
-          {items.map((item, idx) => (
-            <li key={idx}>{renderInline(item)}</li>
-          ))}
-        </ol>,
-      );
-      continue;
-    }
-
-    // Paragraph
-    const paraLines: string[] = [];
-    while (
-      i < lines.length &&
-      (lines[i] ?? '').trim() !== '' &&
-      !(lines[i] ?? '').trim().startsWith('```') &&
-      !/^\s*[-*]\s+/.test(lines[i] ?? '') &&
-      !/^\s*\d+\.\s+/.test(lines[i] ?? '') &&
-      !/^(#{1,3})\s+/.test((lines[i] ?? '').trim())
-    ) {
-      paraLines.push(lines[i] ?? '');
-      i += 1;
-    }
-    blocks.push(<p key={blockKey++}>{renderInline(paraLines.join(' '))}</p>);
-  }
-
-  return <div className={`md-content ${className}`.trim()}>{blocks}</div>;
+          case 'paragraph':
+            return <p key={idx}>{renderLines(block.lines)}</p>;
+        }
+      })}
+    </div>
+  );
 };
