@@ -49,7 +49,23 @@ export const CANVAS_ZOOM_STEP = 0.15;
 
 export function clampZoom(zoom: number): number {
   if (!Number.isFinite(zoom)) return 1;
-  return Math.round(Math.max(MIN_CANVAS_ZOOM, Math.min(MAX_CANVAS_ZOOM, zoom)) * 100) / 100;
+  return Math.round(Math.max(MIN_CANVAS_ZOOM, Math.min(MAX_CANVAS_ZOOM, zoom)) * 10000) / 10000;
+}
+
+/**
+ * Converts a browser wheel event delta into a smooth proportional multiplicative zoom factor.
+ * Supports both plain mouse-wheel / trackpad scroll (no Ctrl/Cmd needed) and trackpad pinch (`ctrlKey`).
+ */
+export function computeWheelZoomFactor(
+  deltaY: number,
+  deltaMode = 0,
+  isPinchGesture = false,
+): number {
+  if (!Number.isFinite(deltaY) || deltaY === 0) return 1;
+  const pxDelta = deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 240 : deltaY;
+  const sensitivity = isPinchGesture ? 0.0085 : 0.0018;
+  const rawFactor = Math.exp(-pxDelta * sensitivity);
+  return Math.max(0.65, Math.min(1.5, rawFactor));
 }
 
 export function clampSplitRatio(ratio: number, min = 0.25, max = 0.72): number {
@@ -170,7 +186,7 @@ export function computeFitViewport(
 
 /**
  * Zooms smoothly around a specific pointer point `(anchorX, anchorY)` in viewport coordinates
- * so the world coordinate under the cursor stays stationary during `Ctrl/Cmd + wheel` zoom.
+ * so the world coordinate under the cursor stays stationary during wheel/pinch zoom.
  */
 export function zoomViewportAroundPoint(
   current: CanvasViewport,
@@ -183,8 +199,32 @@ export function zoomViewportAroundPoint(
   const worldX = (anchorX - current.panX) / current.zoom;
   const worldY = (anchorY - current.panY) / current.zoom;
   return {
-    panX: Math.round(anchorX - worldX * nextZoom),
-    panY: Math.round(anchorY - worldY * nextZoom),
+    panX: Math.round((anchorX - worldX * nextZoom) * 100) / 100,
+    panY: Math.round((anchorY - worldY * nextZoom) * 100) / 100,
+    zoom: nextZoom,
+  };
+}
+
+/**
+ * Computes pan & zoom for a two-finger touch pinch gesture from initial and current
+ * finger distances and viewport-relative midpoints.
+ */
+export function zoomViewportFromPinch(
+  startViewport: CanvasViewport,
+  startDist: number,
+  currentDist: number,
+  startMid: CanvasPoint,
+  currentMid: CanvasPoint,
+): CanvasViewport {
+  if (!Number.isFinite(startDist) || startDist <= 1 || !Number.isFinite(currentDist) || currentDist <= 0) {
+    return startViewport;
+  }
+  const nextZoom = clampZoom(startViewport.zoom * (currentDist / startDist));
+  const worldX = (startMid.x - startViewport.panX) / startViewport.zoom;
+  const worldY = (startMid.y - startViewport.panY) / startViewport.zoom;
+  return {
+    panX: Math.round((currentMid.x - worldX * nextZoom) * 100) / 100,
+    panY: Math.round((currentMid.y - worldY * nextZoom) * 100) / 100,
     zoom: nextZoom,
   };
 }

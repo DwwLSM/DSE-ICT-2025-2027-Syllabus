@@ -27,9 +27,11 @@ import {
   computeAutoCanvasLayout,
   computeBezierArrowPath,
   computeFitViewport,
+  computeWheelZoomFactor,
   MAX_CANVAS_ZOOM,
   MIN_CANVAS_ZOOM,
   zoomViewportAroundPoint,
+  zoomViewportFromPinch,
 } from '../shared/visualizerLayout.js';
 import type { PythonLabQuestion, StaticContentBundle } from '../shared/types.js';
 
@@ -448,6 +450,33 @@ describe('Interactive Python Execution Visualizer (OPT_MENTOR Contract & Tracer)
     const worldAfterY = (anchorY - zoomed.panY) / zoomed.zoom;
     expect(Math.abs(worldAfterX - worldBeforeX)).toBeLessThan(1.5);
     expect(Math.abs(worldAfterY - worldBeforeY)).toBeLessThan(1.5);
+
+    // 3b. Direct proportional wheel zoom & two-finger touch pinch zoom
+    const gentleWheelIn = computeWheelZoomFactor(-40, 0, false);
+    const strongWheelIn = computeWheelZoomFactor(-120, 0, false);
+    const wheelOut = computeWheelZoomFactor(120, 0, false);
+    const pinchIn = computeWheelZoomFactor(-25, 0, true);
+    expect(gentleWheelIn).toBeGreaterThan(1);
+    expect(strongWheelIn).toBeGreaterThan(gentleWheelIn);
+    expect(wheelOut).toBeLessThan(1);
+    expect(pinchIn).toBeGreaterThan(1.1);
+    // Line-mode (deltaMode=1) scales smoothly too
+    expect(computeWheelZoomFactor(-3, 1, false)).toBeGreaterThan(1.05);
+    // Extreme delta stays safely clamped
+    expect(computeWheelZoomFactor(-5000, 0, false)).toBeLessThanOrEqual(1.5);
+    expect(computeWheelZoomFactor(5000, 0, false)).toBeGreaterThanOrEqual(0.65);
+
+    const pinched = zoomViewportFromPinch(
+      { panX: 0, panY: 0, zoom: 1 },
+      100,
+      150,
+      { x: 200, y: 100 },
+      { x: 220, y: 110 },
+    );
+    expect(pinched.zoom).toBe(1.5);
+    // World point (200, 100) moved cleanly under new midpoint (220, 110)
+    expect((220 - pinched.panX) / pinched.zoom).toBeCloseTo(200, 1);
+    expect((110 - pinched.panY) / pinched.zoom).toBeCloseTo(100, 1);
 
     // 4. Clamping guards
     expect(clampZoom(0.1)).toBe(MIN_CANVAS_ZOOM);

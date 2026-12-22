@@ -31,9 +31,11 @@ import {
   computeAutoCanvasLayout,
   computeBezierArrowPath,
   computeFitViewport,
+  computeWheelZoomFactor,
   estimateFrameCardSize,
   estimateHeapCardSize,
   zoomViewportAroundPoint,
+  zoomViewportFromPinch,
 } from '../../../../shared/visualizerLayout.js';
 import type {
   CanvasPoint,
@@ -87,11 +89,16 @@ export const MemoryCanvas: React.FC<MemoryCanvasProps> = ({
   const worldRef = useRef<HTMLDivElement | null>(null);
 
   const [viewport, setViewport] = useState<CanvasViewport>({ panX: 0, panY: 0, zoom: 1 });
+  const viewportStateRef = useRef<CanvasViewport>(viewport);
+  viewportStateRef.current = viewport;
   const [manualFramePositions, setManualFramePositions] = useState<Record<string, CanvasPoint>>({});
   const [manualHeapPositions, setManualHeapPositions] = useState<Record<string, CanvasPoint>>({});
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [isPanning, setIsPanning] = useState(false);
   const [arrows, setArrows] = useState<MeasuredArrow[]>([]);
+
+  // Active touch pointers for two-finger pinch-to-zoom on touchscreens
+  const touchPointersRef = useRef<Map<number, CanvasPoint>>(new Map());
 
   const dragMetaRef = useRef<
     | {
@@ -109,6 +116,12 @@ export const MemoryCanvas: React.FC<MemoryCanvasProps> = ({
         startClientY: number;
         origPanX: number;
         origPanY: number;
+      }
+    | {
+        kind: 'pinch';
+        startViewport: CanvasViewport;
+        startDist: number;
+        startMid: CanvasPoint;
       }
     | null
   >(null);
@@ -309,22 +322,49 @@ export const MemoryCanvas: React.FC<MemoryCanvasProps> = ({
     return () => ro.disconnect();
   }, [recomputeArrows]);
 
-  // Ctrl/Cmd + wheel zoom smoothly around pointer cursor
+  // Direct smooth proportional wheel & trackpad-pinch zoom around cursor (no Ctrl/Cmd needed)
   useEffect(() => {
     const vpEl = viewportRef.current;
     if (!vpEl) return;
     const onWheel = (e: WheelEvent): void => {
-      if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const rect = vpEl.getBoundingClientRect();
       const anchorX = e.clientX - rect.left;
       const anchorY = e.clientY - rect.top;
-      const delta = e.deltaY < 0 ? CANVAS_ZOOM_STEP : -CANVAS_ZOOM_STEP;
-      setViewport((prev) => zoomViewportAroundPoint(prev, prev.zoom + delta, anchorX, anchorY));
+      const factor = computeWheelZoomFactor(e.deltaY, e.deltaMode, e.ctrlKey || e.metaKey);
+      if (factor === 1) return;
+      setViewport((prev) => zoomViewportAroundPoint(prev, prev.zoom * factor, anchorX, anchorY));
     };
     vpEl.addEventListener('wheel', onWheel, { passive: false });
     return () => vpEl.removeEventListener('wheel', onWheel);
   }, []);
+
+  // Track multi-touch pointers in capture phase so two-finger pinch works even over cards
+  const handleViewportPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.pointerType !== 'touch') return;
+    touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touchPointersRef.current.size === 2 && viewportRef.current) {
+      const pts = Array.from(touchPointersRef.current.values());
+      const rect = viewportRef.current.getBoundingClientRect();
+      const p0 = pts[0]!;
+      const p1 = pts[1]!;
+      const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      const mid: CanvasPoint = {
+        x: (p0.x + p1.x) / 2 - rect.left,
+        y: (p0.y + p1.y) / 2 - rect.top,
+      };
+      e.preventDefault();
+      e.stopPropagation();
+      setDraggingKey(null);
+      setIsPanning(false);
+      dragMetaRef.current = {
+        kind: 'pinch',
+        startViewport: viewportStateRef.current,
+        startDist: dist,
+        startMid: mid,
+      };
+    }
+  };
 
   // Card drag start (bound to the ENTIRE frame or heap card surface)
   const startCardDrag = (
@@ -332,6 +372,7 @@ export const MemoryCanvas: React.FC<MemoryCanvasProps> = ({
     kind: 'frame' | 'heap',
     id: string,
   ): void => {
+    if (e.pointerType === 'touch' && touchPointersRef.current.size >= 2) return;
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('button, input, select, a, textarea')) return;
     e.preventDefault();
@@ -357,6 +398,7 @@ export const MemoryCanvas: React.FC<MemoryCanvasProps> = ({
 
   // Empty canvas background pan start
   const startCanvasPan = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.pointerType === 'touch' && touchPointersRef.current.size >= 2) return;
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('[data-canvas-card="true"], button, input, select')) {
       return;
@@ -374,16 +416,37 @@ export const MemoryCanvas: React.FC<MemoryCanvasProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.pointerType === 'touch' && touchPointersRef.current.has(e.pointerId)) {
+      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
     const meta = dragMetaRef.current;
     if (!meta) return;
+
+    if (meta.kind === 'pinch') {
+      if (touchPointersRef.current.size < 2 || !viewportRef.current) return;
+      const pts = Array.from(touchPointersRef.current.values());
+      const rect = viewportRef.current.getBoundingClientRect();
+      const p0 = pts[0]!;
+      const p1 = pts[1]!;
+      const currDist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      const currMid: CanvasPoint = {
+        x: (p0.x + p1.x) / 2 - rect.left,
+        y: (p0.y + p1.y) / 2 - rect.top,
+      };
+      setViewport(
+        zoomViewportFromPinch(meta.startViewport, meta.startDist, currDist, meta.startMid, currMid),
+      );
+      return;
+    }
 
     if (meta.kind === 'pan') {
       const dx = e.clientX - meta.startClientX;
       const dy = e.clientY - meta.startClientY;
       setViewport((prev) => ({
         ...prev,
-        panX: Math.round(meta.origPanX + dx),
-        panY: Math.round(meta.origPanY + dy),
+        panX: Math.round((meta.origPanX + dx) * 100) / 100,
+        panY: Math.round((meta.origPanY + dy) * 100) / 100,
       }));
       return;
     }
@@ -403,7 +466,13 @@ export const MemoryCanvas: React.FC<MemoryCanvasProps> = ({
   };
 
   const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.pointerType === 'touch') {
+      touchPointersRef.current.delete(e.pointerId);
+    }
     if (!dragMetaRef.current) return;
+    if (dragMetaRef.current.kind === 'pinch' && touchPointersRef.current.size >= 2) {
+      return;
+    }
     dragMetaRef.current = null;
     setDraggingKey(null);
     setIsPanning(false);
@@ -525,7 +594,7 @@ export const MemoryCanvas: React.FC<MemoryCanvasProps> = ({
         <div className="viz-canvas-toolbar-left">
           <span className="viz-canvas-label">Memory Canvas</span>
           <span className="viz-heap-hint">
-            Drag any card anywhere · Drag background to pan
+            Drag any card · Drag to pan · Scroll/pinch to zoom
           </span>
         </div>
 
@@ -586,6 +655,7 @@ export const MemoryCanvas: React.FC<MemoryCanvasProps> = ({
           backgroundSize: `${gridSpacing}px ${gridSpacing}px`,
           backgroundPosition: `${viewport.panX}px ${viewport.panY}px`,
         }}
+        onPointerDownCapture={handleViewportPointerDownCapture}
         onPointerDown={startCanvasPan}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
