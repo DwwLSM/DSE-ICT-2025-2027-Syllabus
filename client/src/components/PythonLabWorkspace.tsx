@@ -52,7 +52,7 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
   question,
   onProgressUpdated,
 }) => {
-  const { openVisualizer } = useVisualizer();
+  const { openVisualizer, syncExternalCode } = useVisualizer();
   const [code, setCode] = useState(question.starter_code);
   const [hintsShown, setHintsShown] = useState(0);
   const [runtimeState, setRuntimeState] = useState<PythonRuntimeState>(() =>
@@ -172,6 +172,7 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
       const end = target.selectionEnd;
       const nextValue = `${code.slice(0, start)}    ${code.slice(end)}`;
       setCode(nextValue);
+      syncExternalCode(question.id, nextValue);
       window.requestAnimationFrame(() => {
         target.selectionStart = start + 4;
         target.selectionEnd = start + 4;
@@ -199,6 +200,7 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
   const handleOpenVisualizer = (selectedCase?: VisualizerCaseOption): void => {
     const activeCase = selectedCase ?? visibleVisualizerCases[0];
     openVisualizer({
+      sourceId: question.id,
       title: activeCase ? `${question.id} · ${activeCase.label}` : `${question.id} · Python Lab`,
       code,
       stdin: activeCase?.stdin,
@@ -206,7 +208,7 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
       callExpr: activeCase?.callExpr,
       activeCaseLabel: activeCase?.label,
       availableCases: visibleVisualizerCases,
-      onApplyCode: (editedCode: string) => {
+      onCodeChange: (editedCode: string) => {
         setCode(editedCode);
         setRunOutcome(null);
         setGradeOutcome(null);
@@ -367,6 +369,7 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
               className="btn btn-ghost btn-sm"
               onClick={() => {
                 setCode(question.starter_code);
+                syncExternalCode(question.id, question.starter_code);
                 setRunOutcome(null);
                 setGradeOutcome(null);
               }}
@@ -384,7 +387,10 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
           autoComplete="off"
           autoCorrect="off"
           value={code}
-          onChange={(e) => setCode(e.target.value)}
+          onChange={(e) => {
+            setCode(e.target.value);
+            syncExternalCode(question.id, e.target.value);
+          }}
           onKeyDown={handleEditorKeyDown}
         />
       </div>
