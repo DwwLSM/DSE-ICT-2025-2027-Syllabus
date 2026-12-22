@@ -19,6 +19,20 @@ import {
   reconstructFillBlankPython,
 } from '../shared/pythonSnippet.js';
 import { PYTHON_TRACER_DEFINITIONS } from '../shared/pythonTracer.js';
+import {
+  applyExternalCodeSync,
+  applyVisualizerCodeEdit,
+  clampSplitRatio,
+  clampZoom,
+  computeAutoCanvasLayout,
+  computeBezierArrowPath,
+  computeFitViewport,
+  computeWheelZoomFactor,
+  MAX_CANVAS_ZOOM,
+  MIN_CANVAS_ZOOM,
+  zoomViewportAroundPoint,
+  zoomViewportFromPinch,
+} from '../shared/visualizerLayout.js';
 import type { PythonLabQuestion, StaticContentBundle } from '../shared/types.js';
 
 function findPythonBinary(): string | null {
@@ -361,5 +375,157 @@ describe('Interactive Python Execution Visualizer (OPT_MENTOR Contract & Tracer)
     });
     expect(clientTrace.ok).toBe(true);
     expect(clientTrace.steps[clientTrace.steps.length - 1]?.stdout).toBe('5\n');
+  });
+
+  it('computes non-overlapping frame/heap auto-layout, cursor-anchored zoom, fit viewport, and bidirectional Bézier arrows', () => {
+    const frames: TraceStep['frames'] = [
+      {
+        frameId: 'global',
+        name: 'Global frame',
+        isGlobal: true,
+        line: 5,
+        locals: [
+          { name: 'arr', value: { kind: 'ref', heapId: 'h1' } },
+          { name: 'x', value: { kind: 'primitive', typeName: 'int', repr: '10', numValue: 10 } },
+        ],
+      },
+      {
+        frameId: 'f1',
+        name: 'binary_search',
+        isGlobal: false,
+        line: 3,
+        locals: [
+          { name: 'low', value: { kind: 'primitive', typeName: 'int', repr: '0', numValue: 0 } },
+          { name: 'high', value: { kind: 'primitive', typeName: 'int', repr: '3', numValue: 3 } },
+        ],
+      },
+    ];
+    const heap: TraceStep['heap'] = {
+      h1: {
+        id: 'h1',
+        kind: 'list',
+        typeName: 'list',
+        items: [
+          { kind: 'primitive', typeName: 'int', repr: '1', numValue: 1 },
+          { kind: 'primitive', typeName: 'int', repr: '2', numValue: 2 },
+        ],
+      },
+      h2: {
+        id: 'h2',
+        kind: 'dict',
+        typeName: 'dict',
+        entries: [],
+      },
+    };
+
+    // 1. Auto-layout places frames in left column and heap cards in right column without overlap
+    const layout = computeAutoCanvasLayout(frames, heap);
+    expect(layout.frames.global!.x).toBe(20);
+    expect(layout.frames.f1!.y).toBeGreaterThan(layout.frames.global!.y);
+    expect(layout.heap.h1!.x).toBeGreaterThan(layout.frames.global!.x + 200);
+    expect(layout.heap.h2!.y).toBeGreaterThan(layout.heap.h1!.y);
+
+    // 2. Fit viewport clamps zoom and centers all cards cleanly inside viewport
+    const fitted = computeFitViewport(
+      [
+        { x: 20, y: 18, width: 232, height: 100 },
+        { x: 304, y: 18, width: 240, height: 120 },
+      ],
+      700,
+      420,
+    );
+    expect(fitted.zoom).toBeGreaterThanOrEqual(MIN_CANVAS_ZOOM);
+    expect(fitted.zoom).toBeLessThanOrEqual(1.05);
+    expect(Number.isFinite(fitted.panX)).toBe(true);
+    expect(Number.isFinite(fitted.panY)).toBe(true);
+
+    // 3. Cursor-anchored zoom keeps the world point under the mouse stationary
+    const startVp = { panX: 40, panY: 20, zoom: 1 };
+    const anchorX = 240;
+    const anchorY = 120;
+    const worldBeforeX = (anchorX - startVp.panX) / startVp.zoom;
+    const worldBeforeY = (anchorY - startVp.panY) / startVp.zoom;
+    const zoomed = zoomViewportAroundPoint(startVp, 1.3, anchorX, anchorY);
+    const worldAfterX = (anchorX - zoomed.panX) / zoomed.zoom;
+    const worldAfterY = (anchorY - zoomed.panY) / zoomed.zoom;
+    expect(Math.abs(worldAfterX - worldBeforeX)).toBeLessThan(1.5);
+    expect(Math.abs(worldAfterY - worldBeforeY)).toBeLessThan(1.5);
+
+    // 3b. Direct proportional wheel zoom & two-finger touch pinch zoom
+    const gentleWheelIn = computeWheelZoomFactor(-40, 0, false);
+    const strongWheelIn = computeWheelZoomFactor(-120, 0, false);
+    const wheelOut = computeWheelZoomFactor(120, 0, false);
+    const pinchIn = computeWheelZoomFactor(-25, 0, true);
+    expect(gentleWheelIn).toBeGreaterThan(1);
+    expect(strongWheelIn).toBeGreaterThan(gentleWheelIn);
+    expect(wheelOut).toBeLessThan(1);
+    expect(pinchIn).toBeGreaterThan(1.1);
+    // Line-mode (deltaMode=1) scales smoothly too
+    expect(computeWheelZoomFactor(-3, 1, false)).toBeGreaterThan(1.05);
+    // Extreme delta stays safely clamped
+    expect(computeWheelZoomFactor(-5000, 0, false)).toBeLessThanOrEqual(1.5);
+    expect(computeWheelZoomFactor(5000, 0, false)).toBeGreaterThanOrEqual(0.65);
+
+    const pinched = zoomViewportFromPinch(
+      { panX: 0, panY: 0, zoom: 1 },
+      100,
+      150,
+      { x: 200, y: 100 },
+      { x: 220, y: 110 },
+    );
+    expect(pinched.zoom).toBe(1.5);
+    // World point (200, 100) moved cleanly under new midpoint (220, 110)
+    expect((220 - pinched.panX) / pinched.zoom).toBeCloseTo(200, 1);
+    expect((110 - pinched.panY) / pinched.zoom).toBeCloseTo(100, 1);
+
+    // 4. Clamping guards
+    expect(clampZoom(0.1)).toBe(MIN_CANVAS_ZOOM);
+    expect(clampZoom(9.9)).toBe(MAX_CANVAS_ZOOM);
+    expect(clampZoom(Number.NaN)).toBe(1);
+    expect(clampSplitRatio(0.05, 0.25, 0.7)).toBe(0.25);
+    expect(clampSplitRatio(0.95, 0.25, 0.7)).toBe(0.7);
+
+    // 5. Bézier arrow adapts when target heap card is dragged right vs left of source frame
+    const rightPath = computeBezierArrowPath(
+      { x: 220, y: 80 },
+      { x: 340, y: 60, width: 180, height: 100 },
+    );
+    expect(rightPath).toContain('M 220.0 80.0 C');
+    expect(rightPath).toMatch(/336\.0 82\.0$/); // leftEdge (340) - 4
+
+    const leftDraggedPath = computeBezierArrowPath(
+      { x: 400, y: 80 },
+      { x: 60, y: 60, width: 180, height: 100 },
+    );
+    expect(leftDraggedPath).toContain('M 400.0 80.0 C');
+    expect(leftDraggedPath).toMatch(/244\.0 82\.0$/); // rightEdge (240) + 4
+  });
+
+  it('keeps visualizer and workspace code synchronized two-way while preserving launchId', () => {
+    let workspaceCode = 'x = 1';
+    const session = {
+      launchId: 42,
+      sourceId: 'CD-PY-001',
+      code: workspaceCode,
+      onCodeChange: (next: string) => {
+        workspaceCode = next;
+      },
+    };
+
+    // Visualizer -> Workspace live sync
+    const afterVizEdit = applyVisualizerCodeEdit(session, 'x = 2\nprint(x)');
+    expect(workspaceCode).toBe('x = 2\nprint(x)');
+    expect(afterVizEdit?.code).toBe('x = 2\nprint(x)');
+    expect(afterVizEdit?.launchId).toBe(42);
+
+    // Workspace -> Visualizer live sync (matching sourceId)
+    const afterLabEdit = applyExternalCodeSync(afterVizEdit, 'CD-PY-001', 'x = 3\nprint(x)');
+    expect(afterLabEdit?.code).toBe('x = 3\nprint(x)');
+    expect(afterLabEdit?.launchId).toBe(42);
+
+    // Unrelated question sourceId does not overwrite active session
+    const ignoredEdit = applyExternalCodeSync(afterLabEdit, 'OTHER-Q', 'should_not_apply');
+    expect(ignoredEdit).toBe(afterLabEdit);
+    expect(ignoredEdit?.code).toBe('x = 3\nprint(x)');
   });
 });

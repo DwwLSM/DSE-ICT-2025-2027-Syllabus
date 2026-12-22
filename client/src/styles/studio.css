@@ -257,7 +257,7 @@ pre {
   font-size: 14px;
   font-weight: 550;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
 }
 
 .btn:hover:not(:disabled) {
@@ -2185,12 +2185,35 @@ pre {
   text-overflow: ellipsis;
 }
 
-.viz-case-select {
-  width: auto;
-  max-width: 210px;
-  padding: 4px 8px;
-  font-size: 12.5px;
-  border-radius: 6px;
+.viz-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--pass-bg);
+  color: var(--pass);
+  border: 1px solid var(--pass-border);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.viz-input-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  margin-left: 2px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .viz-header-actions {
@@ -2198,19 +2221,7 @@ pre {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-}
-
-.viz-apply-btn {
-  background: var(--pass-bg);
-  border-color: var(--pass-border);
-  color: var(--pass);
-  font-weight: 600;
-}
-
-.viz-apply-btn:hover {
-  background: var(--pass);
-  border-color: var(--pass);
-  color: #ffffff;
+  flex-wrap: wrap;
 }
 
 .viz-icon-btn {
@@ -2240,46 +2251,123 @@ pre {
   color: var(--fail);
 }
 
-/* Main Split Workspace */
+/* Main Resizable Split Workspace */
 .viz-body {
   display: grid;
-  grid-template-columns: minmax(300px, 43%) minmax(340px, 1fr);
   flex: 1;
   min-height: 0;
   overflow: hidden;
-}
-
-.viz-body.stacked-on-narrow {
-  grid-template-columns: 1fr;
-  grid-template-rows: minmax(210px, 44%) 1fr;
-}
-
-@media (max-width: 959px) {
-  .viz-body {
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(200px, 45%) 1fr;
-  }
 }
 
 .viz-code-pane {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-right: 1px solid var(--border);
+  min-width: 0;
   background: var(--surface);
   user-select: text;
 }
 
-.viz-body.stacked-on-narrow .viz-code-pane {
-  border-right: none;
+/* Draggable Internal Splitters */
+.viz-splitter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-subtle);
+  transition: background-color 140ms ease;
+  touch-action: none;
+  flex-shrink: 0;
+}
+
+.viz-splitter:hover,
+.viz-splitter:active {
+  background: var(--accent-soft);
+}
+
+.viz-splitter-col {
+  cursor: col-resize;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
+.viz-splitter-row {
+  height: 7px;
+  cursor: row-resize;
+  border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
 }
 
-@media (max-width: 959px) {
-  .viz-code-pane {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-  }
+.viz-splitter-grip {
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.viz-splitter-col .viz-splitter-grip {
+  width: 3px;
+  height: 30px;
+}
+
+.viz-splitter-row .viz-splitter-grip {
+  width: 34px;
+  height: 3px;
+}
+
+/* Dedicated Collapsible Test Input / Cases Drawer */
+.viz-input-drawer {
+  padding: 10px 12px;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+  max-height: 55%;
+  overflow-y: auto;
+}
+
+.viz-case-pills-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.viz-case-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.viz-case-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.viz-case-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.viz-case-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.viz-input-drawer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .viz-context-strip {
@@ -2320,15 +2408,35 @@ pre {
 .viz-line-legend {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 6px 12px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 12px;
   font-size: 11.5px;
   color: var(--ink-muted);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
-  position: sticky;
-  top: 0;
-  z-index: 2;
+  flex-shrink: 0;
+}
+
+.viz-legend-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.viz-edit-hint {
+  font-size: 11px;
+  color: var(--ink-muted);
+  opacity: 0.85;
+}
+
+.viz-stale-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .viz-legend-item {
@@ -2352,41 +2460,118 @@ pre {
   background: var(--viz-next-border);
 }
 
-.viz-code-scroll {
+/* Always-Editable Live Code Surface (Synchronized Gutter + Syntax Underlay + Transparent Textarea) */
+.viz-live-editor-scroll {
   flex: 1;
-  min-height: 0;
+  min-height: 90px;
   overflow: auto;
+  background: var(--surface);
 }
 
-.viz-code-lines {
-  padding: 6px 0 12px;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.65;
+.viz-live-editor-inner {
+  display: flex;
+  align-items: stretch;
+  min-width: 100%;
+  min-height: 100%;
+  width: max-content;
 }
 
-.viz-code-line {
+.viz-live-gutter {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0;
+  background: var(--surface-subtle);
+  border-right: 1px solid var(--border);
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.viz-gutter-row {
   display: grid;
-  grid-template-columns: 22px 30px 1fr;
-  align-items: baseline;
-  padding: 1px 10px 1px 6px;
+  grid-template-columns: 18px 28px;
+  align-items: center;
+  height: 22px;
+  padding: 0 6px 0 4px;
   border-left: 3px solid transparent;
-  transition: background-color 180ms ease, border-color 180ms ease;
 }
 
-.viz-code-line.is-prev {
+.viz-gutter-row.is-prev {
   background: var(--viz-prev-bg);
   border-left-color: var(--viz-prev-border);
 }
 
-.viz-code-line.is-next {
+.viz-gutter-row.is-next {
   background: var(--viz-next-bg);
   border-left-color: var(--viz-next-border);
 }
 
-.viz-code-line.is-exc {
+.viz-gutter-row.is-exc {
   background: var(--fail-bg);
   border-left-color: var(--fail);
+}
+
+.viz-live-surface {
+  position: relative;
+  flex: 1;
+  min-width: 240px;
+}
+
+.viz-live-underlay {
+  padding: 8px 12px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 22px;
+  tab-size: 4;
+  white-space: pre;
+  pointer-events: none;
+  color: var(--ink);
+}
+
+.viz-live-line {
+  height: 22px;
+  line-height: 22px;
+  margin: 0 -12px;
+  padding: 0 12px;
+  white-space: pre;
+  transition: background-color 160ms ease;
+}
+
+.viz-live-line.is-prev {
+  background: var(--viz-prev-bg);
+}
+
+.viz-live-line.is-next {
+  background: var(--viz-next-bg);
+}
+
+.viz-live-line.is-exc {
+  background: var(--fail-bg);
+}
+
+.viz-live-textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 8px 12px;
+  border: none;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 22px;
+  tab-size: 4;
+  white-space: pre;
+}
+
+.viz-live-textarea::selection {
+  background: rgba(59, 124, 196, 0.28);
 }
 
 .viz-gutter-marker {
@@ -2408,15 +2593,10 @@ pre {
 
 .viz-line-num {
   color: var(--ink-muted);
+  font-family: var(--font-mono);
   font-size: 11.5px;
   text-align: right;
-  padding-right: 10px;
   user-select: none;
-}
-
-.viz-line-code {
-  white-space: pre;
-  color: var(--ink);
 }
 
 .viz-tok-kw {
@@ -2490,14 +2670,12 @@ pre {
   gap: 8px;
 }
 
-/* Live stdin & stdout Panels */
+/* Live stdin & stdout Panels (Sized by Draggable Splitter) */
 .viz-io-dock {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--border);
   background: var(--surface-subtle);
   flex-shrink: 0;
-  max-height: 38%;
   overflow-y: auto;
 }
 
@@ -2641,52 +2819,124 @@ pre {
   min-height: 0;
 }
 
-.viz-memory-subheader {
-  display: grid;
-  grid-template-columns: minmax(195px, 38%) 1fr;
+/* Spatial Canvas Toolbar & Unified Pannable/Zoomable Viewport */
+.viz-canvas-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
   flex-shrink: 0;
 }
 
-.viz-memory-col-title {
-  padding: 7px 12px;
+.viz-canvas-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.viz-canvas-label {
   font-size: 11.5px;
   font-weight: 650;
   color: var(--ink-muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  border-right: 1px solid var(--border);
-}
-
-.viz-memory-col-title-heap {
-  border-right: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .viz-heap-hint {
   font-size: 11px;
   font-weight: 450;
-  text-transform: none;
-  letter-spacing: 0;
-  opacity: 0.78;
+  color: var(--ink-muted);
+  opacity: 0.8;
 }
 
-.viz-reset-layout-btn {
-  margin-left: auto;
-  padding: 2px 7px;
-  font-size: 11px;
+.viz-canvas-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
-.viz-memory-stage {
+.viz-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.viz-zoom-btn,
+.viz-zoom-readout {
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 11.5px;
+}
+
+.viz-zoom-readout {
+  min-width: 44px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
+.viz-zoom-btn:hover,
+.viz-zoom-readout:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.viz-canvas-action-btn {
+  padding: 3px 7px;
+  font-size: 11.5px;
+}
+
+.viz-spatial-viewport {
   position: relative;
   flex: 1;
   min-height: 0;
-  overflow: auto;
-  display: grid;
-  grid-template-columns: minmax(195px, 38%) 1fr;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, var(--border-strong) 1px, transparent 1px);
+}
+
+.viz-spatial-viewport.panning {
+  cursor: grabbing;
+}
+
+.viz-spatial-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.viz-empty-canvas-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font-size: 13px;
+  color: var(--ink-muted);
 }
 
 .viz-arrow-svg {
@@ -2694,7 +2944,7 @@ pre {
   top: 0;
   left: 0;
   pointer-events: none;
-  z-index: 3;
+  z-index: 4;
   overflow: visible;
 }
 
@@ -2703,12 +2953,10 @@ pre {
   stroke: var(--viz-arrow);
   stroke-width: 1.75;
   stroke-linecap: round;
-  transition: stroke 160ms ease, stroke-width 160ms ease;
 }
 
 .viz-arrow-path.aliased {
   stroke: var(--viz-arrow-alias);
-  stroke-dasharray: none;
 }
 
 .viz-arrow-path.highlighted {
@@ -2716,29 +2964,39 @@ pre {
   stroke-width: 2.35;
 }
 
-/* Stack Frames */
-.viz-frames-col {
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  border-right: 1px dashed var(--border);
-  position: relative;
+/* Unified Draggable Cards (Both Stack Frames & Heap Objects) */
+.viz-draggable-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  cursor: grab;
+  touch-action: none;
+  will-change: transform;
   z-index: 2;
 }
 
+.viz-draggable-card:active,
+.viz-draggable-card.dragging {
+  cursor: grabbing;
+  z-index: 12;
+  box-shadow: 0 14px 32px rgba(14, 20, 30, 0.22);
+  border-color: var(--accent);
+}
+
+/* Stack Frame Cards */
 .viz-frame-card {
+  min-width: 215px;
+  max-width: 310px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 
 .viz-frame-card.active {
   border-color: var(--viz-next-border);
-  box-shadow: 0 0 0 2px var(--viz-next-bg);
+  box-shadow: 0 0 0 2px var(--viz-next-bg), var(--shadow-sm);
 }
 
 .viz-frame-header {
@@ -2881,38 +3139,14 @@ pre {
   animation: vizPulse 750ms ease;
 }
 
-/* Draggable Heap Plane */
-.viz-heap-plane {
-  position: relative;
-  min-width: 260px;
-  z-index: 2;
-}
-
-.viz-empty-note {
-  padding: 14px;
-  font-size: 12.5px;
-  color: var(--ink-muted);
-  line-height: 1.5;
-}
-
+/* Heap Object Cards */
 .viz-heap-card {
-  position: absolute;
-  top: 0;
-  left: 0;
-  min-width: 132px;
+  min-width: 142px;
   max-width: 440px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
-  z-index: 2;
-  will-change: transform;
-}
-
-.viz-heap-card.dragging {
-  z-index: 10;
-  box-shadow: 0 12px 28px rgba(14, 20, 30, 0.18);
-  border-color: var(--accent);
 }
 
 .viz-heap-card.aliased {
@@ -2941,12 +3175,6 @@ pre {
   background: var(--surface-subtle);
   border-bottom: 1px solid var(--border);
   border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
-  cursor: grab;
-  touch-action: none;
-}
-
-.viz-heap-header:active {
-  cursor: grabbing;
 }
 
 .viz-heap-drag-title {

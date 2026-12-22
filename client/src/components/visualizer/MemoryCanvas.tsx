@@ -1,38 +1,47 @@
 /**
- * Language-Agnostic Interactive Memory & Reference Canvas (Frames + Draggable Heap + SVG Bézier Arrows)
+ * Language-Agnostic Unified Spatial Memory Canvas (Draggable Frames & Heap + Pan/Zoom + Live Bézier Arrows)
  *
  * State Invariants:
- * - Consumes strictly the language-agnostic `TraceStep` / `StepDiffSummary` contract (`shared/executionTrace.ts`), ready for Python (`OPT_MENTOR`), C++ (`OPT_CPP`), and SpaceLang (`OPT_SP`) tracers without UI changes.
- * - Preserves user-dragged heap card `(x, y)` coordinates across steps keyed by stable `heapId`, recalculating cubic Bézier SVG reference arrows live during drag and resize.
- * - Anchors HKDSE index-pointer badges (`i`, `j`, `low`, `mid`, `high`, `top`, `front`, `rear`, `head`, `cur`, `prev`, ...) cleanly beneath matching cells of visible 1D arrays.
+ * - Consumes strictly the language-agnostic `TraceStep` contract (`shared/executionTrace.ts`) and pure geometry core (`shared/visualizerLayout.ts`).
+ * - Both Stack Frame cards and Heap Object cards live in one unified world-space plane and are draggable from anywhere on the card body.
+ * - Dragged `(x, y)` positions for both frames and heap objects persist across timeline scrubbing; cubic Bézier SVG reference arrows recalculate live during drag of either end.
+ * - Dragging empty canvas space pans smoothly; `Ctrl/Cmd + wheel` and toolbar buttons zoom smoothly; `Fit View` and `Auto-Layout` restore clean framing without losing trace state.
  *
  * Ownership & Boundaries:
- * - Pure React/SVG visualization component owned by `client/src/components/visualizer/`.
+ * - Pure React/SVG spatial canvas owned by `client/src/components/visualizer/`.
  *
  * Concurrency & Performance:
- * - Arrow measurement batches via `requestAnimationFrame` on step change, resize, scroll, or active drag; bounded by `MAX_HEAP_OBJECTS` (40).
+ * - GPU-accelerated `translate3d` transforms with zero transition fighting active pointer drags; arrow measurement batches via `requestAnimationFrame`.
  *
  * Non-Goals / Anti-Patterns:
  * - Never parses Python syntax or executes code here.
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { GripVertical, RotateCcw } from 'lucide-react';
+import { GripVertical, LayoutGrid, Maximize2, Minus, Plus } from 'lucide-react';
 import {
   computeArrayIndexPointers,
   computeStepDiffs,
   formatTraceValueShort,
 } from '../../../../shared/executionTrace.js';
+import type { TraceStep, TraceValue } from '../../../../shared/executionTrace.js';
+import {
+  CANVAS_ZOOM_STEP,
+  clampZoom,
+  computeAutoCanvasLayout,
+  computeBezierArrowPath,
+  computeFitViewport,
+  computeWheelZoomFactor,
+  estimateFrameCardSize,
+  estimateHeapCardSize,
+  zoomViewportAroundPoint,
+  zoomViewportFromPinch,
+} from '../../../../shared/visualizerLayout.js';
 import type {
-  HeapObject,
-  TraceStep,
-  TraceValue,
-} from '../../../../shared/executionTrace.js';
-
-interface Point {
-  x: number;
-  y: number;
-}
+  CanvasPoint,
+  CanvasRect,
+  CanvasViewport,
+} from '../../../../shared/visualizerLayout.js';
 
 interface ArrowEdge {
   id: string;
@@ -52,7 +61,7 @@ interface MeasuredArrow {
 export interface MemoryCanvasProps {
   step: TraceStep;
   prevStep: TraceStep | null;
-  /** Changing this key (e.g. new trace run) resets manually dragged heap card positions */
+  /** Changing this key (e.g. launching a different question) resets manual positions & viewport */
   layoutResetKey: string | number;
 }
 
@@ -71,51 +80,86 @@ function pointerColorFor(name: string): string {
   return POINTER_COLORS[Math.abs(hash) % POINTER_COLORS.length]!;
 }
 
-function estimateHeapCardHeight(obj: HeapObject): number {
-  switch (obj.kind) {
-    case 'function':
-      return 58;
-    case 'list':
-    case 'tuple':
-    case 'set':
-      return 112;
-    case 'matrix':
-      return 54 + obj.rows.length * 30;
-    case 'dict':
-      return 56 + Math.max(1, obj.entries.length) * 28;
-    case 'object':
-      return 56 + Math.max(1, obj.fields.length) * 28;
-  }
-}
-
 export const MemoryCanvas: React.FC<MemoryCanvasProps> = ({
   step,
   prevStep,
   layoutResetKey,
 }) => {
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const heapContainerRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const worldRef = useRef<HTMLDivElement | null>(null);
 
-  const [manualPositions, setManualPositions] = useState<Record<string, Point>>({});
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const dragMetaRef = useRef<{
-    heapId: string;
-    startClientX: number;
-    startClientY: number;
-    origX: number;
-    origY: number;
-  } | null>(null);
+  const [viewport, setViewport] = useState<CanvasViewport>({ panX: 0, panY: 0, zoom: 1 });
+  const viewportStateRef = useRef<CanvasViewport>(viewport);
+  viewportStateRef.current = viewport;
+  const [manualFramePositions, setManualFramePositions] = useState<Record<string, CanvasPoint>>({});
+  const [manualHeapPositions, setManualHeapPositions] = useState<Record<string, CanvasPoint>>({});
+  const [draggingKey, setDraggingKey] = useState<string | null>(null);
+  const [isPanning, setIsPanning] = useState(false);
   const [arrows, setArrows] = useState<MeasuredArrow[]>([]);
-  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
+  // Active touch pointers for two-finger pinch-to-zoom on touchscreens
+  const touchPointersRef = useRef<Map<number, CanvasPoint>>(new Map());
+
+  const dragMetaRef = useRef<
+    | {
+        kind: 'frame' | 'heap';
+        id: string;
+        startClientX: number;
+        startClientY: number;
+        origX: number;
+        origY: number;
+        zoomAtStart: number;
+      }
+    | {
+        kind: 'pan';
+        startClientX: number;
+        startClientY: number;
+        origPanX: number;
+        origPanY: number;
+      }
+    | {
+        kind: 'pinch';
+        startViewport: CanvasViewport;
+        startDist: number;
+        startMid: CanvasPoint;
+      }
+    | null
+  >(null);
+
+  // Reset manual layout & pan/zoom when launching a fresh question/session
   useEffect(() => {
-    setManualPositions({});
+    setManualFramePositions({});
+    setManualHeapPositions({});
+    setViewport({ panX: 0, panY: 0, zoom: 1 });
   }, [layoutResetKey]);
 
   const diffs = useMemo(() => computeStepDiffs(prevStep, step), [prevStep, step]);
   const arrayPointers = useMemo(() => computeArrayIndexPointers(step), [step]);
-
   const heapEntries = useMemo(() => Object.values(step.heap), [step.heap]);
+
+  // Compute deterministic default auto-layout positions for all frames and heap objects
+  const autoLayout = useMemo(
+    () => computeAutoCanvasLayout(step.frames, step.heap),
+    [step.frames, step.heap],
+  );
+
+  const effectiveFramePositions = useMemo(() => {
+    const out: Record<string, CanvasPoint> = {};
+    for (const frame of step.frames) {
+      out[frame.frameId] =
+        manualFramePositions[frame.frameId] ?? autoLayout.frames[frame.frameId] ?? { x: 20, y: 18 };
+    }
+    return out;
+  }, [step.frames, manualFramePositions, autoLayout.frames]);
+
+  const effectiveHeapPositions = useMemo(() => {
+    const out: Record<string, CanvasPoint> = {};
+    for (const obj of heapEntries) {
+      out[obj.id] =
+        manualHeapPositions[obj.id] ?? autoLayout.heap[obj.id] ?? { x: 304, y: 18 };
+    }
+    return out;
+  }, [heapEntries, manualHeapPositions, autoLayout.heap]);
 
   // Count incoming references per heap object to highlight reference aliasing (e.g. b = a)
   const refCounts = useMemo(() => {
@@ -215,59 +259,25 @@ export const MemoryCanvas: React.FC<MemoryCanvasProps> = ({
     return list;
   }, [step.frames, step.heap, heapEntries, diffs, refCounts]);
 
-  // Compute default auto-layout positions for heap cards not manually dragged yet
-  const effectivePositions = useMemo(() => {
-    const map: Record<string, Point> = {};
-    let nextY = 12;
-    for (const obj of heapEntries) {
-      const manual = manualPositions[obj.id];
-      if (manual) {
-        map[obj.id] = manual;
-      } else {
-        map[obj.id] = { x: 18, y: nextY };
-      }
-      nextY += estimateHeapCardHeight(obj) + 18;
-    }
-    return map;
-  }, [heapEntries, manualPositions]);
-
-  // Compute required minimum height of the heap plane so scrollbars cover all cards
-  const heapPlaneHeight = useMemo(() => {
-    let maxBottom = 220;
-    for (const obj of heapEntries) {
-      const pos = effectivePositions[obj.id];
-      if (pos) {
-        maxBottom = Math.max(maxBottom, pos.y + estimateHeapCardHeight(obj) + 42);
-      }
-    }
-    return maxBottom;
-  }, [heapEntries, effectivePositions]);
-
-  // Measure DOM anchors and compute smooth cubic Bézier SVG paths
+  // Measure anchor dots & target heap cards in unified world coordinates
   const recomputeArrows = useCallback(() => {
-    const stageEl = stageRef.current;
-    if (!stageEl) return;
-
-    const stageRect = stageEl.getBoundingClientRect();
-    setStageSize({
-      w: Math.max(stageEl.scrollWidth, stageRect.width),
-      h: Math.max(stageEl.scrollHeight, stageRect.height),
-    });
+    const worldEl = worldRef.current;
+    if (!worldEl) return;
 
     if (edges.length === 0) {
       setArrows([]);
       return;
     }
 
-    const scrollLeft = stageEl.scrollLeft;
-    const scrollTop = stageEl.scrollTop;
+    const worldRect = worldEl.getBoundingClientRect();
+    const zoom = viewport.zoom || 1;
     const nextArrows: MeasuredArrow[] = [];
 
     for (const edge of edges) {
-      const fromEl = stageEl.querySelector<HTMLElement>(
+      const fromEl = worldEl.querySelector<HTMLElement>(
         `[data-anchor-from="${CSS.escape(edge.fromAnchorId)}"]`,
       );
-      const toEl = stageEl.querySelector<HTMLElement>(
+      const toEl = worldEl.querySelector<HTMLElement>(
         `[data-heap-target="${CSS.escape(edge.toHeapId)}"]`,
       );
       if (!fromEl || !toEl) continue;
@@ -275,89 +285,281 @@ export const MemoryCanvas: React.FC<MemoryCanvasProps> = ({
       const fromRect = fromEl.getBoundingClientRect();
       const toRect = toEl.getBoundingClientRect();
 
-      const x1 = fromRect.left - stageRect.left + scrollLeft + fromRect.width / 2;
-      const y1 = fromRect.top - stageRect.top + scrollTop + fromRect.height / 2;
-      const x2 = toRect.left - stageRect.left + scrollLeft;
-      const y2 = toRect.top - stageRect.top + scrollTop + Math.min(20, toRect.height / 2);
-
-      const dx = x2 - x1;
-      const curve = Math.max(36, Math.min(130, Math.abs(dx) * 0.48));
-      const cx1 = x1 + curve;
-      const cx2 = dx >= 24 ? x2 - curve : x2 - Math.max(48, curve);
-      const path = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${cx1.toFixed(1)} ${y1.toFixed(1)}, ${cx2.toFixed(1)} ${y2.toFixed(1)}, ${(x2 - 4).toFixed(1)} ${y2.toFixed(1)}`;
+      const fromPt: CanvasPoint = {
+        x: (fromRect.left - worldRect.left + fromRect.width / 2) / zoom,
+        y: (fromRect.top - worldRect.top + fromRect.height / 2) / zoom,
+      };
+      const targetRect: CanvasRect = {
+        x: (toRect.left - worldRect.left) / zoom,
+        y: (toRect.top - worldRect.top) / zoom,
+        width: toRect.width / zoom,
+        height: toRect.height / zoom,
+      };
 
       nextArrows.push({
         id: edge.id,
-        path,
+        path: computeBezierArrowPath(fromPt, targetRect),
         highlighted: edge.highlighted,
         aliased: edge.aliased,
       });
     }
 
     setArrows(nextArrows);
-  }, [edges]);
+  }, [edges, viewport.zoom]);
 
   useLayoutEffect(() => {
     const raf = window.requestAnimationFrame(recomputeArrows);
     return () => window.cancelAnimationFrame(raf);
-  }, [recomputeArrows, step, manualPositions]);
+  }, [recomputeArrows, step, manualFramePositions, manualHeapPositions, viewport]);
 
   useEffect(() => {
-    const stageEl = stageRef.current;
-    if (!stageEl || typeof ResizeObserver === 'undefined') return;
+    const vpEl = viewportRef.current;
+    if (!vpEl || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
       window.requestAnimationFrame(recomputeArrows);
     });
-    ro.observe(stageEl);
+    ro.observe(vpEl);
     return () => ro.disconnect();
   }, [recomputeArrows]);
 
-  // Heap card drag handlers (Pointer Events for crisp mouse & touch dragging)
-  const handleCardPointerDown = (
+  // Direct smooth proportional wheel & trackpad-pinch zoom around cursor (no Ctrl/Cmd needed)
+  useEffect(() => {
+    const vpEl = viewportRef.current;
+    if (!vpEl) return;
+    const onWheel = (e: WheelEvent): void => {
+      e.preventDefault();
+      const rect = vpEl.getBoundingClientRect();
+      const anchorX = e.clientX - rect.left;
+      const anchorY = e.clientY - rect.top;
+      const factor = computeWheelZoomFactor(e.deltaY, e.deltaMode, e.ctrlKey || e.metaKey);
+      if (factor === 1) return;
+      setViewport((prev) => zoomViewportAroundPoint(prev, prev.zoom * factor, anchorX, anchorY));
+    };
+    vpEl.addEventListener('wheel', onWheel, { passive: false });
+    return () => vpEl.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // Track multi-touch pointers in capture phase so two-finger pinch works even over cards
+  const handleViewportPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.pointerType !== 'touch') return;
+    touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touchPointersRef.current.size === 2 && viewportRef.current) {
+      const pts = Array.from(touchPointersRef.current.values());
+      const rect = viewportRef.current.getBoundingClientRect();
+      const p0 = pts[0]!;
+      const p1 = pts[1]!;
+      const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      const mid: CanvasPoint = {
+        x: (p0.x + p1.x) / 2 - rect.left,
+        y: (p0.y + p1.y) / 2 - rect.top,
+      };
+      e.preventDefault();
+      e.stopPropagation();
+      setDraggingKey(null);
+      setIsPanning(false);
+      dragMetaRef.current = {
+        kind: 'pinch',
+        startViewport: viewportStateRef.current,
+        startDist: dist,
+        startMid: mid,
+      };
+    }
+  };
+
+  // Card drag start (bound to the ENTIRE frame or heap card surface)
+  const startCardDrag = (
     e: React.PointerEvent<HTMLDivElement>,
-    heapId: string,
+    kind: 'frame' | 'heap',
+    id: string,
   ): void => {
+    if (e.pointerType === 'touch' && touchPointersRef.current.size >= 2) return;
     if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button, input, select, a, textarea')) return;
     e.preventDefault();
     e.stopPropagation();
-    const pos = effectivePositions[heapId] ?? { x: 18, y: 12 };
+
+    const pos =
+      kind === 'frame'
+        ? (effectiveFramePositions[id] ?? { x: 20, y: 18 })
+        : (effectiveHeapPositions[id] ?? { x: 304, y: 18 });
+
     dragMetaRef.current = {
-      heapId,
+      kind,
+      id,
       startClientX: e.clientX,
       startClientY: e.clientY,
       origX: pos.x,
       origY: pos.y,
+      zoomAtStart: viewport.zoom || 1,
     };
-    setDraggingId(heapId);
+    setDraggingKey(`${kind}:${id}`);
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
-  const handleCardPointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
-    const meta = dragMetaRef.current;
-    if (!meta) return;
-    const dx = e.clientX - meta.startClientX;
-    const dy = e.clientY - meta.startClientY;
-    const nextX = Math.max(4, Math.round(meta.origX + dx));
-    const nextY = Math.max(4, Math.round(meta.origY + dy));
-    setManualPositions((prev) => ({
-      ...prev,
-      [meta.heapId]: { x: nextX, y: nextY },
-    }));
+  // Empty canvas background pan start
+  const startCanvasPan = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.pointerType === 'touch' && touchPointersRef.current.size >= 2) return;
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('[data-canvas-card="true"], button, input, select')) {
+      return;
+    }
+    e.preventDefault();
+    dragMetaRef.current = {
+      kind: 'pan',
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origPanX: viewport.panX,
+      origPanY: viewport.panY,
+    };
+    setIsPanning(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
   };
 
-  const handleCardPointerUp = (e: React.PointerEvent<HTMLDivElement>): void => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.pointerType === 'touch' && touchPointersRef.current.has(e.pointerId)) {
+      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    const meta = dragMetaRef.current;
+    if (!meta) return;
+
+    if (meta.kind === 'pinch') {
+      if (touchPointersRef.current.size < 2 || !viewportRef.current) return;
+      const pts = Array.from(touchPointersRef.current.values());
+      const rect = viewportRef.current.getBoundingClientRect();
+      const p0 = pts[0]!;
+      const p1 = pts[1]!;
+      const currDist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      const currMid: CanvasPoint = {
+        x: (p0.x + p1.x) / 2 - rect.left,
+        y: (p0.y + p1.y) / 2 - rect.top,
+      };
+      setViewport(
+        zoomViewportFromPinch(meta.startViewport, meta.startDist, currDist, meta.startMid, currMid),
+      );
+      return;
+    }
+
+    if (meta.kind === 'pan') {
+      const dx = e.clientX - meta.startClientX;
+      const dy = e.clientY - meta.startClientY;
+      setViewport((prev) => ({
+        ...prev,
+        panX: Math.round((meta.origPanX + dx) * 100) / 100,
+        panY: Math.round((meta.origPanY + dy) * 100) / 100,
+      }));
+      return;
+    }
+
+    const dx = (e.clientX - meta.startClientX) / meta.zoomAtStart;
+    const dy = (e.clientY - meta.startClientY) / meta.zoomAtStart;
+    const nextPos: CanvasPoint = {
+      x: Math.round(meta.origX + dx),
+      y: Math.round(meta.origY + dy),
+    };
+
+    if (meta.kind === 'frame') {
+      setManualFramePositions((prev) => ({ ...prev, [meta.id]: nextPos }));
+    } else {
+      setManualHeapPositions((prev) => ({ ...prev, [meta.id]: nextPos }));
+    }
+  };
+
+  const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.pointerType === 'touch') {
+      touchPointersRef.current.delete(e.pointerId);
+    }
     if (!dragMetaRef.current) return;
+    if (dragMetaRef.current.kind === 'pinch' && touchPointersRef.current.size >= 2) {
+      return;
+    }
     dragMetaRef.current = null;
-    setDraggingId(null);
+    setDraggingKey(null);
+    setIsPanning(false);
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
   };
 
-  const renderInlineValue = (
-    val: TraceValue,
-    anchorId?: string,
-  ): React.ReactNode => {
+  const handleZoomBy = (delta: number): void => {
+    const vpEl = viewportRef.current;
+    if (!vpEl) {
+      setViewport((prev) => ({ ...prev, zoom: clampZoom(prev.zoom + delta) }));
+      return;
+    }
+    const rect = vpEl.getBoundingClientRect();
+    setViewport((prev) =>
+      zoomViewportAroundPoint(prev, prev.zoom + delta, rect.width / 2, rect.height / 2),
+    );
+  };
+
+  const handleResetZoom = (): void => {
+    const vpEl = viewportRef.current;
+    if (!vpEl) {
+      setViewport((prev) => ({ ...prev, zoom: 1 }));
+      return;
+    }
+    const rect = vpEl.getBoundingClientRect();
+    setViewport((prev) => zoomViewportAroundPoint(prev, 1, rect.width / 2, rect.height / 2));
+  };
+
+  const handleFitView = (): void => {
+    const vpEl = viewportRef.current;
+    const worldEl = worldRef.current;
+    if (!vpEl) return;
+    const vpRect = vpEl.getBoundingClientRect();
+    const worldRect = worldEl?.getBoundingClientRect();
+    const zoom = viewport.zoom || 1;
+    const rects: CanvasRect[] = [];
+
+    for (const frame of step.frames) {
+      const pos = effectiveFramePositions[frame.frameId] ?? { x: 20, y: 18 };
+      const domEl = worldEl?.querySelector<HTMLElement>(
+        `[data-frame-card="${CSS.escape(frame.frameId)}"]`,
+      );
+      const est = estimateFrameCardSize(frame);
+      if (domEl && worldRect) {
+        const r = domEl.getBoundingClientRect();
+        rects.push({
+          x: pos.x,
+          y: pos.y,
+          width: r.width / zoom,
+          height: r.height / zoom,
+        });
+      } else {
+        rects.push({ x: pos.x, y: pos.y, width: est.width, height: est.height });
+      }
+    }
+
+    for (const obj of heapEntries) {
+      const pos = effectiveHeapPositions[obj.id] ?? { x: 304, y: 18 };
+      const domEl = worldEl?.querySelector<HTMLElement>(
+        `[data-heap-target="${CSS.escape(obj.id)}"]`,
+      );
+      const est = estimateHeapCardSize(obj);
+      if (domEl && worldRect) {
+        const r = domEl.getBoundingClientRect();
+        rects.push({
+          x: pos.x,
+          y: pos.y,
+          width: r.width / zoom,
+          height: r.height / zoom,
+        });
+      } else {
+        rects.push({ x: pos.x, y: pos.y, width: est.width, height: est.height });
+      }
+    }
+
+    setViewport(computeFitViewport(rects, vpRect.width, vpRect.height));
+  };
+
+  const handleAutoLayout = (): void => {
+    setManualFramePositions({});
+    setManualHeapPositions({});
+    setViewport({ panX: 0, panY: 0, zoom: 1 });
+  };
+
+  const renderInlineValue = (val: TraceValue, anchorId?: string): React.ReactNode => {
     if (val.kind === 'null') {
       return <span className="viz-val viz-val-null">{val.repr}</span>;
     }
@@ -383,369 +585,427 @@ export const MemoryCanvas: React.FC<MemoryCanvasProps> = ({
     );
   };
 
-  const hasManualLayout = Object.keys(manualPositions).length > 0;
+  const gridSpacing = Math.max(12, Math.round(22 * viewport.zoom));
 
   return (
     <div className="viz-memory-root">
-      <div className="viz-memory-subheader">
-        <div className="viz-memory-col-title">Frames</div>
-        <div className="viz-memory-col-title viz-memory-col-title-heap">
-          <span>Objects / Heap</span>
-          <span className="viz-heap-hint">Drag cards to arrange</span>
-          {hasManualLayout && (
+      {/* Spatial Canvas Toolbar */}
+      <div className="viz-canvas-toolbar">
+        <div className="viz-canvas-toolbar-left">
+          <span className="viz-canvas-label">Memory Canvas</span>
+          <span className="viz-heap-hint">
+            Drag any card · Drag to pan · Scroll/pinch to zoom
+          </span>
+        </div>
+
+        <div className="viz-canvas-controls">
+          <div className="viz-zoom-group" role="group" aria-label="Canvas zoom">
             <button
               type="button"
-              className="btn btn-ghost btn-sm viz-reset-layout-btn"
-              onClick={() => setManualPositions({})}
-              title="Reset heap card layout"
+              className="viz-zoom-btn"
+              onClick={() => handleZoomBy(-CANVAS_ZOOM_STEP)}
+              title="Zoom out"
+              aria-label="Zoom out"
             >
-              <RotateCcw size={12} /> Reset Layout
+              <Minus size={12} />
             </button>
-          )}
+            <button
+              type="button"
+              className="viz-zoom-readout"
+              onClick={handleResetZoom}
+              title="Reset zoom to 100%"
+            >
+              {Math.round(viewport.zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              className="viz-zoom-btn"
+              onClick={() => handleZoomBy(CANVAS_ZOOM_STEP)}
+              title="Zoom in"
+              aria-label="Zoom in"
+            >
+              <Plus size={12} />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm viz-canvas-action-btn"
+            onClick={handleFitView}
+            title="Fit and center all visible cards in view"
+          >
+            <Maximize2 size={12} /> Fit View
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm viz-canvas-action-btn"
+            onClick={handleAutoLayout}
+            title="Reset all frames and heap cards to clean auto-layout"
+          >
+            <LayoutGrid size={12} /> Auto-Layout
+          </button>
         </div>
       </div>
 
+      {/* Unified Pannable & Zoomable Memory Stage */}
       <div
-        ref={stageRef}
-        className="viz-memory-stage"
-        onScroll={() => window.requestAnimationFrame(recomputeArrows)}
+        ref={viewportRef}
+        className={`viz-spatial-viewport ${isPanning ? 'panning' : ''}`}
+        style={{
+          backgroundSize: `${gridSpacing}px ${gridSpacing}px`,
+          backgroundPosition: `${viewport.panX}px ${viewport.panY}px`,
+        }}
+        onPointerDownCapture={handleViewportPointerDownCapture}
+        onPointerDown={startCanvasPan}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
       >
-        {/* SVG Bézier Reference Arrow Overlay */}
-        <svg
-          className="viz-arrow-svg"
-          width={stageSize.w || '100%'}
-          height={stageSize.h || '100%'}
-          aria-hidden="true"
+        <div
+          ref={worldRef}
+          className="viz-spatial-world"
+          style={{
+            transform: `translate3d(${viewport.panX}px, ${viewport.panY}px, 0) scale(${viewport.zoom})`,
+          }}
         >
-          <defs>
-            <marker
-              id="viz-arrow-head"
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--viz-arrow)" />
-            </marker>
-            <marker
-              id="viz-arrow-head-hi"
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6.5"
-              markerHeight="6.5"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--viz-arrow-hi)" />
-            </marker>
-            <marker
-              id="viz-arrow-head-alias"
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--viz-arrow-alias)" />
-            </marker>
-          </defs>
-          {arrows.map((a) => (
-            <path
-              key={a.id}
-              d={a.path}
-              className={`viz-arrow-path ${a.highlighted ? 'highlighted' : ''} ${a.aliased ? 'aliased' : ''}`}
-              markerEnd={
-                a.highlighted
-                  ? 'url(#viz-arrow-head-hi)'
-                  : a.aliased
-                    ? 'url(#viz-arrow-head-alias)'
-                    : 'url(#viz-arrow-head)'
-              }
-            />
-          ))}
-        </svg>
+          {/* SVG Bézier Reference Arrows Layer (World Space) */}
+          <svg className="viz-arrow-svg" width="1" height="1" aria-hidden="true">
+            <defs>
+              <marker
+                id="viz-arrow-head"
+                viewBox="0 0 10 10"
+                refX="8"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--viz-arrow)" />
+              </marker>
+              <marker
+                id="viz-arrow-head-hi"
+                viewBox="0 0 10 10"
+                refX="8"
+                refY="5"
+                markerWidth="6.5"
+                markerHeight="6.5"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--viz-arrow-hi)" />
+              </marker>
+              <marker
+                id="viz-arrow-head-alias"
+                viewBox="0 0 10 10"
+                refX="8"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--viz-arrow-alias)" />
+              </marker>
+            </defs>
+            {arrows.map((a) => (
+              <path
+                key={a.id}
+                d={a.path}
+                className={`viz-arrow-path ${a.highlighted ? 'highlighted' : ''} ${a.aliased ? 'aliased' : ''}`}
+                markerEnd={
+                  a.highlighted
+                    ? 'url(#viz-arrow-head-hi)'
+                    : a.aliased
+                      ? 'url(#viz-arrow-head-alias)'
+                      : 'url(#viz-arrow-head)'
+                }
+              />
+            ))}
+          </svg>
 
-        {/* Left Column: Call Stack Frames */}
-        <div className="viz-frames-col">
-          {step.frames.length === 0 ? (
-            <div className="viz-empty-note">No active stack frames yet.</div>
-          ) : (
-            step.frames.map((frame, fIdx) => {
-              const isActive = fIdx === step.frames.length - 1;
-              return (
-                <div
-                  key={frame.frameId}
-                  className={`viz-frame-card ${isActive ? 'active' : ''} ${frame.isGlobal ? 'global' : ''}`}
-                >
-                  <div className="viz-frame-header">
+          {/* Draggable Stack Frame Cards */}
+          {step.frames.map((frame, fIdx) => {
+            const isActive = fIdx === step.frames.length - 1;
+            const pos = effectiveFramePositions[frame.frameId] ?? { x: 20, y: 18 };
+            const isDragging = draggingKey === `frame:${frame.frameId}`;
+
+            return (
+              <div
+                key={frame.frameId}
+                data-canvas-card="true"
+                data-frame-card={frame.frameId}
+                className={`viz-frame-card viz-draggable-card ${isActive ? 'active' : ''} ${frame.isGlobal ? 'global' : ''} ${isDragging ? 'dragging' : ''}`}
+                style={{
+                  transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
+                }}
+                onPointerDown={(e) => startCardDrag(e, 'frame', frame.frameId)}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerEnd}
+                onPointerCancel={handlePointerEnd}
+              >
+                <div className="viz-frame-header">
+                  <span className="viz-heap-drag-title">
+                    <GripVertical size={12} className="viz-grip-icon" />
                     <span className="viz-frame-name">{frame.name}</span>
-                    {frame.line > 0 && (
-                      <span className="viz-frame-line">line {frame.line}</span>
-                    )}
-                  </div>
+                  </span>
+                  {frame.line > 0 && (
+                    <span className="viz-frame-line">line {frame.line}</span>
+                  )}
+                </div>
 
-                  {frame.locals.length === 0 && !frame.returnValue ? (
-                    <div className="viz-frame-empty">(no variables yet)</div>
-                  ) : (
-                    <div className="viz-frame-vars">
-                      {frame.locals.map((binding) => {
-                        const varKey = `${frame.frameId}:${binding.name}`;
-                        const diff = diffs.changedVars.get(varKey);
-                        const anchorId = `frame:${frame.frameId}:${binding.name}`;
-                        return (
-                          <div
-                            key={diff ? `${binding.name}-s${step.index}` : binding.name}
-                            className={`viz-var-row ${diff ? 'viz-diff-pulse' : ''}`}
-                          >
-                            <span className="viz-var-name">{binding.name}</span>
-                            <div className="viz-var-val-wrap">
-                              {renderInlineValue(binding.value, anchorId)}
-                              {diff && diff.prevRepr !== null && binding.value.kind !== 'ref' && (
-                                <span className="viz-delta-tag" title={`Changed from ${diff.prevRepr}`}>
-                                  {diff.prevRepr} → {diff.nextRepr}
-                                </span>
-                              )}
-                              {diff && diff.isNew && binding.value.kind !== 'ref' && (
-                                <span className="viz-delta-tag viz-delta-new">new</span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      {frame.returnValue && (
-                        <div className="viz-var-row viz-return-row viz-diff-pulse">
-                          <span className="viz-var-name">return</span>
+                {frame.locals.length === 0 && !frame.returnValue ? (
+                  <div className="viz-frame-empty">(no variables yet)</div>
+                ) : (
+                  <div className="viz-frame-vars">
+                    {frame.locals.map((binding) => {
+                      const varKey = `${frame.frameId}:${binding.name}`;
+                      const diff = diffs.changedVars.get(varKey);
+                      const anchorId = `frame:${frame.frameId}:${binding.name}`;
+                      return (
+                        <div
+                          key={diff ? `${binding.name}-s${step.index}` : binding.name}
+                          className={`viz-var-row ${diff ? 'viz-diff-pulse' : ''}`}
+                        >
+                          <span className="viz-var-name">{binding.name}</span>
                           <div className="viz-var-val-wrap">
-                            {renderInlineValue(
-                              frame.returnValue,
-                              `frame:${frame.frameId}:__return__`,
+                            {renderInlineValue(binding.value, anchorId)}
+                            {diff && diff.prevRepr !== null && binding.value.kind !== 'ref' && (
+                              <span
+                                className="viz-delta-tag"
+                                title={`Changed from ${diff.prevRepr}`}
+                              >
+                                {diff.prevRepr} → {diff.nextRepr}
+                              </span>
+                            )}
+                            {diff && diff.isNew && binding.value.kind !== 'ref' && (
+                              <span className="viz-delta-tag viz-delta-new">new</span>
                             )}
                           </div>
                         </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
+                      );
+                    })}
 
-        {/* Right Plane: Draggable Heap Cards */}
-        <div
-          ref={heapContainerRef}
-          className="viz-heap-plane"
-          style={{ minHeight: heapPlaneHeight }}
-        >
-          {heapEntries.length === 0 ? (
-            <div className="viz-empty-note" style={{ marginTop: 18 }}>
-              Primitive values live directly inside stack frames. Lists, grids, dicts, and objects
-              appear here when created.
-            </div>
-          ) : (
-            heapEntries.map((obj) => {
-              const pos = effectivePositions[obj.id] ?? { x: 18, y: 12 };
-              const cellDiffs = diffs.changedHeapCells.get(obj.id);
-              const isNew = diffs.newHeapIds.has(obj.id);
-              const incomingCount = refCounts.get(obj.id) ?? 0;
-              const isAliased = incomingCount > 1;
-              const ptrsByIndex = arrayPointers.get(obj.id);
-
-              return (
-                <div
-                  key={obj.id}
-                  data-heap-target={obj.id}
-                  className={`viz-heap-card ${draggingId === obj.id ? 'dragging' : ''} ${isNew ? 'viz-card-new' : ''} ${isAliased ? 'aliased' : ''}`}
-                  style={{
-                    transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
-                  }}
-                >
-                  <div
-                    className="viz-heap-header"
-                    onPointerDown={(e) => handleCardPointerDown(e, obj.id)}
-                    onPointerMove={handleCardPointerMove}
-                    onPointerUp={handleCardPointerUp}
-                    onPointerCancel={handleCardPointerUp}
-                    title="Drag to move object card"
-                  >
-                    <span className="viz-heap-drag-title">
-                      <GripVertical size={12} className="viz-grip-icon" />
-                      <span className="viz-heap-type">{obj.typeName}</span>
-                    </span>
-                    <span className="viz-heap-badges">
-                      {isAliased && (
-                        <span className="viz-alias-pill" title="Multiple variables reference this same object">
-                          {incomingCount} refs
-                        </span>
-                      )}
-                      <span className="viz-heap-id">{obj.id}</span>
-                    </span>
+                    {frame.returnValue && (
+                      <div className="viz-var-row viz-return-row viz-diff-pulse">
+                        <span className="viz-var-name">return</span>
+                        <div className="viz-var-val-wrap">
+                          {renderInlineValue(
+                            frame.returnValue,
+                            `frame:${frame.frameId}:__return__`,
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
+                )}
+              </div>
+            );
+          })}
 
-                  {/* Sequence: list / tuple / set with HKDSE Index-Pointer Badges */}
-                  {(obj.kind === 'list' || obj.kind === 'tuple' || obj.kind === 'set') && (
-                    <div className="viz-seq-body">
-                      {obj.items.length === 0 ? (
-                        <span className="viz-empty-seq">empty {obj.kind}</span>
-                      ) : (
-                        <div className="viz-seq-cells">
-                          {obj.items.map((item, idx) => {
-                            const cDiff = cellDiffs?.get(String(idx));
-                            const ptrs = ptrsByIndex?.get(idx) ?? [];
-                            return (
-                              <div key={idx} className="viz-seq-cell-col">
-                                <div
-                                  key={cDiff ? `${idx}-s${step.index}` : idx}
-                                  className={`viz-seq-cell ${cDiff ? 'viz-diff-pulse' : ''}`}
-                                  title={
-                                    cDiff && cDiff.prevRepr !== null
-                                      ? `Index ${idx}: ${cDiff.prevRepr} → ${cDiff.nextRepr}`
-                                      : `Index ${idx}`
-                                  }
-                                >
-                                  {obj.kind !== 'set' && (
-                                    <span className="viz-cell-idx">{idx}</span>
-                                  )}
-                                  <div className="viz-cell-val">
-                                    {renderInlineValue(item, `heap:${obj.id}:item:${idx}`)}
-                                  </div>
-                                  {cDiff && cDiff.prevRepr !== null && item.kind !== 'ref' && (
-                                    <span className="viz-cell-prev">{cDiff.prevRepr}→</span>
-                                  )}
+          {/* Draggable Heap Object Cards */}
+          {heapEntries.map((obj) => {
+            const pos = effectiveHeapPositions[obj.id] ?? { x: 304, y: 18 };
+            const cellDiffs = diffs.changedHeapCells.get(obj.id);
+            const isNew = diffs.newHeapIds.has(obj.id);
+            const incomingCount = refCounts.get(obj.id) ?? 0;
+            const isAliased = incomingCount > 1;
+            const ptrsByIndex = arrayPointers.get(obj.id);
+            const isDragging = draggingKey === `heap:${obj.id}`;
+
+            return (
+              <div
+                key={obj.id}
+                data-canvas-card="true"
+                data-heap-target={obj.id}
+                className={`viz-heap-card viz-draggable-card ${isDragging ? 'dragging' : ''} ${isNew ? 'viz-card-new' : ''} ${isAliased ? 'aliased' : ''}`}
+                style={{
+                  transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
+                }}
+                onPointerDown={(e) => startCardDrag(e, 'heap', obj.id)}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerEnd}
+                onPointerCancel={handlePointerEnd}
+              >
+                <div className="viz-heap-header">
+                  <span className="viz-heap-drag-title">
+                    <GripVertical size={12} className="viz-grip-icon" />
+                    <span className="viz-heap-type">{obj.typeName}</span>
+                  </span>
+                  <span className="viz-heap-badges">
+                    {isAliased && (
+                      <span
+                        className="viz-alias-pill"
+                        title="Multiple variables reference this same object"
+                      >
+                        {incomingCount} refs
+                      </span>
+                    )}
+                    <span className="viz-heap-id">{obj.id}</span>
+                  </span>
+                </div>
+
+                {/* Sequence: list / tuple / set with HKDSE Index-Pointer Badges */}
+                {(obj.kind === 'list' || obj.kind === 'tuple' || obj.kind === 'set') && (
+                  <div className="viz-seq-body">
+                    {obj.items.length === 0 ? (
+                      <span className="viz-empty-seq">empty {obj.kind}</span>
+                    ) : (
+                      <div className="viz-seq-cells">
+                        {obj.items.map((item, idx) => {
+                          const cDiff = cellDiffs?.get(String(idx));
+                          const ptrs = ptrsByIndex?.get(idx) ?? [];
+                          return (
+                            <div key={idx} className="viz-seq-cell-col">
+                              <div
+                                key={cDiff ? `${idx}-s${step.index}` : idx}
+                                className={`viz-seq-cell ${cDiff ? 'viz-diff-pulse' : ''}`}
+                                title={
+                                  cDiff && cDiff.prevRepr !== null
+                                    ? `Index ${idx}: ${cDiff.prevRepr} → ${cDiff.nextRepr}`
+                                    : `Index ${idx}`
+                                }
+                              >
+                                {obj.kind !== 'set' && (
+                                  <span className="viz-cell-idx">{idx}</span>
+                                )}
+                                <div className="viz-cell-val">
+                                  {renderInlineValue(item, `heap:${obj.id}:item:${idx}`)}
                                 </div>
-
-                                {ptrs.length > 0 && (
-                                  <div className="viz-ptr-stack" aria-label={`Pointers at index ${idx}`}>
-                                    {ptrs.map((pName) => (
-                                      <span
-                                        key={pName}
-                                        className="viz-ptr-badge"
-                                        style={{
-                                          ['--ptr-color' as string]: pointerColorFor(pName),
-                                        }}
-                                      >
-                                        <span className="viz-ptr-caret" />
-                                        {pName}
-                                      </span>
-                                    ))}
-                                  </div>
+                                {cDiff && cDiff.prevRepr !== null && item.kind !== 'ref' && (
+                                  <span className="viz-cell-prev">{cDiff.prevRepr}→</span>
                                 )}
                               </div>
-                            );
-                          })}
-                          {obj.truncated && <span className="viz-trunc-pill">…</span>}
-                        </div>
-                      )}
-                    </div>
-                  )}
 
-                  {/* 2D Matrix Grid */}
-                  {obj.kind === 'matrix' && (
-                    <div className="viz-matrix-wrap">
-                      <table className="viz-matrix-table">
-                        <thead>
-                          <tr>
-                            <th className="viz-matrix-corner" />
-                            {(obj.rows[0] ?? []).map((_, cIdx) => (
-                              <th key={cIdx}>{cIdx}</th>
-                            ))}
+                              {ptrs.length > 0 && (
+                                <div className="viz-ptr-stack" aria-label={`Pointers at index ${idx}`}>
+                                  {ptrs.map((pName) => (
+                                    <span
+                                      key={pName}
+                                      className="viz-ptr-badge"
+                                      style={{
+                                        ['--ptr-color' as string]: pointerColorFor(pName),
+                                      }}
+                                    >
+                                      <span className="viz-ptr-caret" />
+                                      {pName}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                        {obj.truncated && <span className="viz-trunc-pill">…</span>}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 2D Matrix Grid */}
+                {obj.kind === 'matrix' && (
+                  <div className="viz-matrix-wrap">
+                    <table className="viz-matrix-table">
+                      <thead>
+                        <tr>
+                          <th className="viz-matrix-corner" />
+                          {(obj.rows[0] ?? []).map((_, cIdx) => (
+                            <th key={cIdx}>{cIdx}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {obj.rows.map((row, rIdx) => (
+                          <tr key={rIdx}>
+                            <th className="viz-matrix-row-idx">{rIdx}</th>
+                            {row.map((cell, cIdx) => {
+                              const cDiff = cellDiffs?.get(`${rIdx},${cIdx}`);
+                              return (
+                                <td
+                                  key={cDiff ? `${rIdx}-${cIdx}-s${step.index}` : `${rIdx}-${cIdx}`}
+                                  className={cDiff ? 'viz-diff-pulse' : ''}
+                                  title={
+                                    cDiff && cDiff.prevRepr !== null
+                                      ? `[${rIdx}][${cIdx}]: ${cDiff.prevRepr} → ${cDiff.nextRepr}`
+                                      : `[${rIdx}][${cIdx}]`
+                                  }
+                                >
+                                  {renderInlineValue(cell)}
+                                </td>
+                              );
+                            })}
                           </tr>
-                        </thead>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* Dictionary Table */}
+                {obj.kind === 'dict' && (
+                  <div className="viz-kv-body">
+                    {obj.entries.length === 0 ? (
+                      <span className="viz-empty-seq">empty dict</span>
+                    ) : (
+                      <table className="viz-kv-table">
                         <tbody>
-                          {obj.rows.map((row, rIdx) => (
-                            <tr key={rIdx}>
-                              <th className="viz-matrix-row-idx">{rIdx}</th>
-                              {row.map((cell, cIdx) => {
-                                const cDiff = cellDiffs?.get(`${rIdx},${cIdx}`);
-                                return (
-                                  <td
-                                    key={cDiff ? `${rIdx}-${cIdx}-s${step.index}` : `${rIdx}-${cIdx}`}
-                                    className={cDiff ? 'viz-diff-pulse' : ''}
-                                    title={
-                                      cDiff && cDiff.prevRepr !== null
-                                        ? `[${rIdx}][${cIdx}]: ${cDiff.prevRepr} → ${cDiff.nextRepr}`
-                                        : `[${rIdx}][${cIdx}]`
-                                    }
-                                  >
-                                    {renderInlineValue(cell)}
-                                  </td>
-                                );
-                              })}
+                          {obj.entries.map((entry, idx) => (
+                            <tr key={idx}>
+                              <td className="viz-kv-key">{renderInlineValue(entry.key)}</td>
+                              <td className="viz-kv-val">
+                                {renderInlineValue(entry.value, `heap:${obj.id}:dict:${idx}`)}
+                              </td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
-                    </div>
-                  )}
+                    )}
+                  </div>
+                )}
 
-                  {/* Dictionary Table */}
-                  {obj.kind === 'dict' && (
-                    <div className="viz-kv-body">
-                      {obj.entries.length === 0 ? (
-                        <span className="viz-empty-seq">empty dict</span>
-                      ) : (
-                        <table className="viz-kv-table">
-                          <tbody>
-                            {obj.entries.map((entry, idx) => (
-                              <tr key={idx}>
-                                <td className="viz-kv-key">{renderInlineValue(entry.key)}</td>
+                {/* Class Instance / Object Card */}
+                {obj.kind === 'object' && (
+                  <div className="viz-kv-body">
+                    {obj.fields.length === 0 ? (
+                      <span className="viz-empty-seq">empty instance</span>
+                    ) : (
+                      <table className="viz-kv-table">
+                        <tbody>
+                          {obj.fields.map((field) => {
+                            const cDiff = cellDiffs?.get(`f:${field.name}`);
+                            return (
+                              <tr
+                                key={cDiff ? `${field.name}-s${step.index}` : field.name}
+                                className={cDiff ? 'viz-diff-pulse' : ''}
+                              >
+                                <td className="viz-kv-key">{field.name}</td>
                                 <td className="viz-kv-val">
-                                  {renderInlineValue(entry.value, `heap:${obj.id}:dict:${idx}`)}
+                                  {renderInlineValue(
+                                    field.value,
+                                    `heap:${obj.id}:field:${field.name}`,
+                                  )}
                                 </td>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      )}
-                    </div>
-                  )}
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                )}
 
-                  {/* Class Instance / Object Card */}
-                  {obj.kind === 'object' && (
-                    <div className="viz-kv-body">
-                      {obj.fields.length === 0 ? (
-                        <span className="viz-empty-seq">empty instance</span>
-                      ) : (
-                        <table className="viz-kv-table">
-                          <tbody>
-                            {obj.fields.map((field) => {
-                              const cDiff = cellDiffs?.get(`f:${field.name}`);
-                              return (
-                                <tr
-                                  key={cDiff ? `${field.name}-s${step.index}` : field.name}
-                                  className={cDiff ? 'viz-diff-pulse' : ''}
-                                >
-                                  <td className="viz-kv-key">{field.name}</td>
-                                  <td className="viz-kv-val">
-                                    {renderInlineValue(
-                                      field.value,
-                                      `heap:${obj.id}:field:${field.name}`,
-                                    )}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Function Object */}
-                  {obj.kind === 'function' && (
-                    <div className="viz-fn-body">
-                      <code>def {obj.name}(…)</code>
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
+                {/* Function Object */}
+                {obj.kind === 'function' && (
+                  <div className="viz-fn-body">
+                    <code>def {obj.name}(…)</code>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
+
+        {/* Helpful subtle hint when step has no objects yet */}
+        {step.frames.length === 0 && heapEntries.length === 0 && (
+          <div className="viz-empty-canvas-overlay">No active stack frames or objects yet.</div>
+        )}
       </div>
     </div>
   );
