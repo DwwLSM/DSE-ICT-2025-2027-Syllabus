@@ -72,6 +72,17 @@ function makeMockPythonRunner(
       for (const fn of listeners) fn(state);
       return state;
     },
+    trace: async (opts) => ({
+      ok: true,
+      language: 'python',
+      sourceCode: opts.code,
+      stdinLines: [],
+      steps: [],
+      truncated: false,
+      maxSteps: opts.maxSteps ?? 500,
+      totalEventsSeen: 0,
+      durationMs: 1,
+    }),
     execute: async (code, cases) => {
       const res = await handler(code, cases);
       if (res.runtimeUnavailable) {

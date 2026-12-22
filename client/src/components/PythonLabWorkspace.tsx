@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Bug,
   CheckCircle2,
   ClipboardCheck,
   Code2,
@@ -13,20 +14,25 @@ import {
   RotateCcw,
   Send,
   Terminal,
+  Workflow,
   XCircle,
 } from 'lucide-react';
 import { isPythonIoTestCase } from '../../../shared/pythonHelpers.js';
 import { formatDifficultyLabel } from '../../../shared/smartPractice.js';
 import type {
+  LearnerPythonTestCase,
   LearnerQuestionDetail,
   PythonGradeResponse,
   PythonRevealResponse,
   PythonRunResponse,
   PythonRuntimeState,
   PythonSelfCheckResponse,
+  PythonTestCaseResult,
 } from '../../../shared/types';
 import { api } from '../api/client';
 import { MarkdownView } from './MarkdownView';
+import { useVisualizer } from './visualizer/VisualizerContext';
+import type { VisualizerCaseOption } from './visualizer/VisualizerContext';
 
 type PythonQuestionDetail = Extract<LearnerQuestionDetail, { type: 'python_lab' }>;
 
@@ -46,6 +52,7 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
   question,
   onProgressUpdated,
 }) => {
+  const { openVisualizer } = useVisualizer();
   const [code, setCode] = useState(question.starter_code);
   const [hintsShown, setHintsShown] = useState(0);
   const [runtimeState, setRuntimeState] = useState<PythonRuntimeState>(() =>
@@ -172,6 +179,57 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
     }
   };
 
+  const visibleVisualizerCases = useMemo<VisualizerCaseOption[]>(
+    () =>
+      question.visibleTestCases.map((tc: LearnerPythonTestCase) =>
+        tc.kind === 'io'
+          ? {
+              label: tc.name,
+              stdin: tc.stdin,
+              setupCode: tc.setup_code,
+            }
+          : {
+              label: tc.name,
+              callExpr: tc.call,
+            },
+      ),
+    [question.visibleTestCases],
+  );
+
+  const handleOpenVisualizer = (selectedCase?: VisualizerCaseOption): void => {
+    const activeCase = selectedCase ?? visibleVisualizerCases[0];
+    openVisualizer({
+      title: activeCase ? `${question.id} · ${activeCase.label}` : `${question.id} · Python Lab`,
+      code,
+      stdin: activeCase?.stdin,
+      setupCode: activeCase?.setupCode,
+      callExpr: activeCase?.callExpr,
+      activeCaseLabel: activeCase?.label,
+      availableCases: visibleVisualizerCases,
+      onApplyCode: (editedCode: string) => {
+        setCode(editedCode);
+        setRunOutcome(null);
+        setGradeOutcome(null);
+      },
+    });
+  };
+
+  const handleDebugFailedCase = (tc: PythonTestCaseResult): void => {
+    if (tc.hidden) return;
+    const matchedOption: VisualizerCaseOption =
+      tc.kind === 'io'
+        ? {
+            label: tc.name,
+            stdin: tc.stdin,
+            setupCode: tc.setupCode,
+          }
+        : {
+            label: tc.name,
+            callExpr: tc.call,
+          };
+    handleOpenVisualizer(matchedOption);
+  };
+
   const isExtension = question.difficulty === 'extension_5star';
   const hasIoVisibleCases = question.visibleTestCases.some((tc) => tc.kind === 'io');
   const activeResults =
@@ -295,17 +353,27 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
           >
             Python 3 Solution
           </label>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              setCode(question.starter_code);
-              setRunOutcome(null);
-              setGradeOutcome(null);
-            }}
-          >
-            <RotateCcw size={13} /> Reset Starter Code
-          </button>
+          <div className="row-gap">
+            <button
+              type="button"
+              className="btn btn-sm viz-launch-btn"
+              onClick={() => handleOpenVisualizer()}
+              title="Step through your Python code line-by-line with live variables, heap objects, and I/O"
+            >
+              <Workflow size={13} /> Visualize
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                setCode(question.starter_code);
+                setRunOutcome(null);
+                setGradeOutcome(null);
+              }}
+            >
+              <RotateCcw size={13} /> Reset Starter Code
+            </button>
+          </div>
         </div>
         <textarea
           id={`py-editor-${question.id}`}
@@ -559,9 +627,21 @@ export const PythonLabWorkspace: React.FC<PythonLabWorkspaceProps> = ({
                     </strong>
                     {tc.hidden && <span className="chip">Hidden</span>}
                   </div>
-                  <span className={`chip ${tc.passed ? 'chip-pass' : 'chip-warn'}`}>
-                    {tc.passed ? 'PASS' : 'FAIL'}
-                  </span>
+                  <div className="row-gap">
+                    {!tc.hidden && !tc.passed && (
+                      <button
+                        type="button"
+                        className="btn btn-sm viz-debug-btn"
+                        onClick={() => handleDebugFailedCase(tc)}
+                        title="Open interactive step-by-step visualizer with this failing test case"
+                      >
+                        <Bug size={13} /> Debug Failed Case
+                      </button>
+                    )}
+                    <span className={`chip ${tc.passed ? 'chip-pass' : 'chip-warn'}`}>
+                      {tc.passed ? 'PASS' : 'FAIL'}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Visible I/O & Globals Test Result Details */}

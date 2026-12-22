@@ -365,6 +365,17 @@ questions:
         getState: () => ({ status: 'ready', error: null }),
         subscribe: () => () => undefined,
         warmup: async () => ({ status: 'ready', error: null }),
+        trace: async (opts) => ({
+          ok: true,
+          language: 'python',
+          sourceCode: opts.code,
+          stdinLines: [],
+          steps: [],
+          truncated: false,
+          maxSteps: opts.maxSteps ?? 500,
+          totalEventsSeen: 0,
+          durationMs: 1,
+        }),
         execute: async (code, cases) => {
           if (pyBin) {
             const out = runPythonHarnessViaCli(pyBin, code, cases);

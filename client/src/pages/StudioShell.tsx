@@ -49,6 +49,11 @@ import { SqlLabWorkspace } from '../components/SqlLabWorkspace';
 import { StructuredSelfCheck } from '../components/StructuredSelfCheck';
 import { TeacherConsole } from '../components/TeacherConsole';
 import { TraceTableStudio } from '../components/TraceTableStudio';
+import { PythonVisualizerModal } from '../components/visualizer/PythonVisualizerModal';
+import {
+  VisualizerProvider,
+  useVisualizer,
+} from '../components/visualizer/VisualizerContext';
 
 type ActiveTab = 'courses' | 'practice' | 'mastery' | 'teacher' | 'admin';
 
@@ -102,7 +107,7 @@ const TYPE_LABELS: Record<string, string> = {
   fill_in_the_blank: 'Fill Blank',
 };
 
-export const StudioShell: React.FC<StudioShellProps> = ({
+const StudioShellContent: React.FC<StudioShellProps> = ({
   user,
   publicConfig,
   theme,
@@ -110,6 +115,8 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   onOpenPrivacy,
   onLogout,
 }) => {
+  const { request: activeVisualizer, dockMode: visualizerDockMode } = useVisualizer();
+  const isVisualizerDocked = activeVisualizer !== null && visualizerDockMode === 'docked';
   const deepLinkedIdRef = useRef<string | null>(readDeepLinkedQuestionId());
 
   // Default landing tab is Courses (leftmost), unless opening a direct ?q=<id> deep link
@@ -396,7 +403,7 @@ export const StudioShell: React.FC<StudioShellProps> = ({
   const siteBrandMark = publicConfig?.site.brandMark ?? 'ICT';
 
   return (
-    <div className="studio-shell-root">
+    <div className={`studio-shell-root ${isVisualizerDocked ? 'has-docked-visualizer' : ''}`}>
       <header className="studio-header">
         <div className="brand">
           <span className="brand-mark">{siteBrandMark}</span>
@@ -820,6 +827,14 @@ export const StudioShell: React.FC<StudioShellProps> = ({
           />
         )}
       </div>
+
+      <PythonVisualizerModal />
     </div>
   );
 };
+
+export const StudioShell: React.FC<StudioShellProps> = (props) => (
+  <VisualizerProvider>
+    <StudioShellContent {...props} />
+  </VisualizerProvider>
+);

@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Lightbulb, Send, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Lightbulb, Send, Workflow, XCircle } from 'lucide-react';
 import { formatBlankBadge, splitBlankPlaceholders } from '../../../shared/fillBlankHelpers.js';
+import { reconstructFillBlankPython } from '../../../shared/pythonSnippet.js';
 import { formatDifficultyLabel } from '../../../shared/smartPractice.js';
 import type { FillBlankGradeResponse, LearnerQuestionDetail } from '../../../shared/types';
 import { api } from '../api/client';
 import { MarkdownView } from './MarkdownView';
+import { useVisualizer } from './visualizer/VisualizerContext';
 
 type FillBlankDetail = Extract<LearnerQuestionDetail, { type: 'fill_in_the_blank' }>;
 
@@ -17,6 +19,7 @@ export const FillInBlankWorkspace: React.FC<FillInBlankWorkspaceProps> = ({
   question,
   onProgressUpdated,
 }) => {
+  const { openVisualizer } = useVisualizer();
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [revealedHints, setRevealedHints] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
@@ -130,6 +133,14 @@ export const FillInBlankWorkspace: React.FC<FillInBlankWorkspaceProps> = ({
       });
     },
     [question.blanks, answers, resultById, focusBlank],
+  );
+
+  const runnablePython = useMemo(
+    () =>
+      result
+        ? reconstructFillBlankPython(question.code, question.prompt, result.blankResults)
+        : null,
+    [question.code, question.prompt, result],
   );
 
   const isExtension = question.difficulty === 'extension_5star';
@@ -281,11 +292,27 @@ export const FillInBlankWorkspace: React.FC<FillInBlankWorkspaceProps> = ({
 
       {result && (
         <div className={`banner ${result.correct ? 'banner-pass' : 'banner-fail'}`}>
-          <div className="banner-title">
-            {result.correct ? <CheckCircle2 size={17} /> : <AlertCircle size={17} />}
-            {result.correct
-              ? `All ${result.maxScore} blank(s) matched accurately`
-              : `${result.score} / ${result.maxScore} blank(s) matched — review highlighted fields above`}
+          <div className="row-between">
+            <div className="banner-title">
+              {result.correct ? <CheckCircle2 size={17} /> : <AlertCircle size={17} />}
+              {result.correct
+                ? `All ${result.maxScore} blank(s) matched accurately`
+                : `${result.score} / ${result.maxScore} blank(s) matched — review highlighted fields above`}
+            </div>
+            {runnablePython && (
+              <button
+                type="button"
+                className="btn btn-sm viz-launch-btn"
+                onClick={() =>
+                  openVisualizer({
+                    title: `${question.id} · Completed Python Code`,
+                    code: runnablePython,
+                  })
+                }
+              >
+                <Workflow size={13} /> Visualize Execution
+              </button>
+            )}
           </div>
           <div className="banner-detail" style={{ marginTop: 10 }}>
             <MarkdownView content={result.explanation} />

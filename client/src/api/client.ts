@@ -1,3 +1,4 @@
+import type { ExecutionTrace, TraceRunOptions } from '../../../shared/executionTrace.js';
 import type {
   AuthStateResponse,
   AuthUser,
@@ -227,6 +228,9 @@ const httpPlatformClient: PlatformClient = {
     getSharedPythonRunner().subscribe(listener),
 
   warmupPythonRuntime: () => getSharedPythonRunner().warmup(),
+
+  tracePython: (options: TraceRunOptions): Promise<ExecutionTrace> =>
+    getSharedPythonRunner().trace(options),
 
   runPython: async (questionId: string, code: string): Promise<PythonRunResponse> => {
     const harness = await requestJson<{ questionId: string; test_cases: PythonTestCase[] }>(

@@ -15,6 +15,7 @@
  * - Do not scatter `VITE_STATIC_MODE` checks across UI components; query `capabilities` instead.
  */
 
+import type { ExecutionTrace, TraceRunOptions } from '../../../shared/executionTrace.js';
 import type {
   AuthStateResponse,
   AuthUser,
@@ -109,6 +110,7 @@ export interface PlatformClient {
   getPythonRuntimeState(): PythonRuntimeState;
   subscribePythonRuntime(listener: (state: PythonRuntimeState) => void): () => void;
   warmupPythonRuntime(): Promise<PythonRuntimeState>;
+  tracePython(options: TraceRunOptions): Promise<ExecutionTrace>;
   runPython(questionId: string, code: string): Promise<PythonRunResponse>;
   gradePython(
     questionId: string,

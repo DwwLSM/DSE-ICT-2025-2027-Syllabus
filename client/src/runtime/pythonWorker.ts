@@ -17,6 +17,8 @@
  */
 
 import { PYTHON_WORKER_HARNESS_SCRIPT } from '../../../shared/pythonHarness.js';
+import { PYTHON_WORKER_TRACER_SCRIPT } from '../../../shared/pythonTracer.js';
+import type { ExecutionTrace } from '../../../shared/executionTrace.js';
 import type { PythonTestCase, PythonTestCaseResult } from '../../../shared/types';
 
 interface PyodideInstance {
@@ -29,10 +31,14 @@ interface PyodideInstance {
 
 interface WorkerRequest {
   id: number;
-  mode: 'warmup' | 'execute';
+  mode: 'warmup' | 'execute' | 'trace';
   indexUrl: string;
   code?: string;
   testCases?: PythonTestCase[];
+  stdin?: string;
+  setupCode?: string;
+  callExpr?: string;
+  maxSteps?: number;
 }
 
 interface HarnessPayload {
@@ -79,6 +85,37 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
     }
 
     const started = performance.now();
+
+    if (msg.mode === 'trace') {
+      pyodide.globals.set('_ict_code', msg.code ?? '');
+      pyodide.globals.set('_ict_stdin', msg.stdin ?? '');
+      pyodide.globals.set('_ict_setup_code', msg.setupCode ?? '');
+      pyodide.globals.set('_ict_call_expr', msg.callExpr ?? '');
+      pyodide.globals.set('_ict_max_steps', msg.maxSteps ?? 500);
+      try {
+        const rawJson = String(pyodide.runPython(PYTHON_WORKER_TRACER_SCRIPT));
+        const parsed = JSON.parse(rawJson) as Omit<ExecutionTrace, 'durationMs'>;
+        const durationMs = Math.max(1, Math.round(performance.now() - started));
+        self.postMessage({
+          id: msg.id,
+          ok: true,
+          trace: { ...parsed, durationMs },
+          durationMs,
+        });
+      } finally {
+        try {
+          pyodide.globals.delete('_ict_code');
+          pyodide.globals.delete('_ict_stdin');
+          pyodide.globals.delete('_ict_setup_code');
+          pyodide.globals.delete('_ict_call_expr');
+          pyodide.globals.delete('_ict_max_steps');
+        } catch {
+          // ignore cleanup errors
+        }
+      }
+      return;
+    }
+
     pyodide.globals.set('_ict_code', msg.code ?? '');
     pyodide.globals.set('_ict_cases_json', JSON.stringify(msg.testCases ?? []));
     try {

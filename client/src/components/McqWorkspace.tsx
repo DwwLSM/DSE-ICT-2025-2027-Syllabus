@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Send } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, CheckCircle2, Send, Workflow } from 'lucide-react';
+import { extractPythonSnippetFromMarkdown } from '../../../shared/pythonSnippet.js';
 import { formatDifficultyLabel } from '../../../shared/smartPractice.js';
 import type { LearnerQuestionDetail, McqGradeResponse, McqOptionKey } from '../../../shared/types';
 import { api } from '../api/client';
 import { MarkdownView } from './MarkdownView';
+import { useVisualizer } from './visualizer/VisualizerContext';
 
 type McqQuestionDetail = Extract<LearnerQuestionDetail, { type: 'mcq' }>;
 
@@ -15,6 +17,11 @@ export interface McqWorkspaceProps {
 }
 
 export const McqWorkspace: React.FC<McqWorkspaceProps> = ({ question, onProgressUpdated }) => {
+  const { openVisualizer } = useVisualizer();
+  const runnablePython = useMemo(
+    () => extractPythonSnippetFromMarkdown(question.prompt),
+    [question.prompt],
+  );
   const [selected, setSelected] = useState<McqOptionKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<McqGradeResponse | null>(null);
@@ -116,11 +123,27 @@ export const McqWorkspace: React.FC<McqWorkspaceProps> = ({ question, onProgress
 
       {result && (
         <div className={`banner ${result.correct ? 'banner-pass' : 'banner-fail'}`}>
-          <div className="banner-title">
-            {result.correct ? <CheckCircle2 size={17} /> : <AlertCircle size={17} />}
-            {result.correct
-              ? `Correct — Option ${result.correctOption}`
-              : `Not quite — Correct answer is Option ${result.correctOption}`}
+          <div className="row-between">
+            <div className="banner-title">
+              {result.correct ? <CheckCircle2 size={17} /> : <AlertCircle size={17} />}
+              {result.correct
+                ? `Correct — Option ${result.correctOption}`
+                : `Not quite — Correct answer is Option ${result.correctOption}`}
+            </div>
+            {runnablePython && (
+              <button
+                type="button"
+                className="btn btn-sm viz-launch-btn"
+                onClick={() =>
+                  openVisualizer({
+                    title: `${question.id} · Python Snippet`,
+                    code: runnablePython,
+                  })
+                }
+              >
+                <Workflow size={13} /> Visualize Execution
+              </button>
+            )}
           </div>
           <div className="banner-detail" style={{ marginTop: 10 }}>
             <MarkdownView content={result.explanation} />
