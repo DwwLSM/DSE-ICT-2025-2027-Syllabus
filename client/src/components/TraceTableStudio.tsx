@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Plus, Send, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, CheckCircle2, Plus, Send, Trash2, Workflow } from 'lucide-react';
+import { extractTraceTablePython } from '../../../shared/pythonSnippet.js';
 import { formatDifficultyLabel } from '../../../shared/smartPractice.js';
 import type { LearnerQuestionDetail, TraceGradeResponse } from '../../../shared/types';
 import { api } from '../api/client';
 import { MarkdownView } from './MarkdownView';
+import { useVisualizer } from './visualizer/VisualizerContext';
 
 type TraceQuestionDetail = Extract<LearnerQuestionDetail, { type: 'trace_table' }>;
 
@@ -20,6 +22,8 @@ export const TraceTableStudio: React.FC<TraceTableStudioProps> = ({
   question,
   onProgressUpdated,
 }) => {
+  const { openVisualizer } = useVisualizer();
+  const runnablePython = useMemo(() => extractTraceTablePython(question.code), [question.code]);
   const [grid, setGrid] = useState<string[][]>(() =>
     createEmptyGrid(question.expected_row_count, question.columns.length),
   );
@@ -180,11 +184,27 @@ export const TraceTableStudio: React.FC<TraceTableStudioProps> = ({
 
       {result && (
         <div className={`banner ${result.correct ? 'banner-pass' : 'banner-fail'}`}>
-          <div className="banner-title">
-            {result.correct ? <CheckCircle2 size={17} /> : <AlertCircle size={17} />}
-            {result.correct
-              ? 'Exact Match — Every iteration traced accurately'
-              : `Diverged at iteration #${(result.firstDivergedRow ?? 0) + 1} (${result.score}/${result.maxScore} cells matched)`}
+          <div className="row-between">
+            <div className="banner-title">
+              {result.correct ? <CheckCircle2 size={17} /> : <AlertCircle size={17} />}
+              {result.correct
+                ? 'Exact Match — Every iteration traced accurately'
+                : `Diverged at iteration #${(result.firstDivergedRow ?? 0) + 1} (${result.score}/${result.maxScore} cells matched)`}
+            </div>
+            {runnablePython && (
+              <button
+                type="button"
+                className="btn btn-sm viz-launch-btn"
+                onClick={() =>
+                  openVisualizer({
+                    title: `${question.id} · Trace Execution`,
+                    code: runnablePython,
+                  })
+                }
+              >
+                <Workflow size={13} /> Visualize Execution
+              </button>
+            )}
           </div>
           <div className="banner-detail" style={{ marginTop: 10 }}>
             <MarkdownView content={result.explanation} />

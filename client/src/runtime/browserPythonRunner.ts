@@ -16,6 +16,8 @@
  * - Never sends student Python code to the Node.js server for execution.
  */
 
+import { DEFAULT_MAX_TRACE_STEPS } from '../../../shared/executionTrace.js';
+import type { ExecutionTrace, TraceRunOptions } from '../../../shared/executionTrace.js';
 import type {
   PythonRunResponse,
   PythonRuntimeState,
@@ -28,6 +30,7 @@ export interface PythonExecutorLike {
   subscribe(listener: (state: PythonRuntimeState) => void): () => void;
   warmup(): Promise<PythonRuntimeState>;
   execute(code: string, testCases: PythonTestCase[]): Promise<PythonRunResponse>;
+  trace(options: TraceRunOptions): Promise<ExecutionTrace>;
 }
 
 interface WorkerMessage {
@@ -43,6 +46,7 @@ interface WorkerMessage {
     stdout: string;
     testResults: PythonTestCaseResult[];
   };
+  trace?: ExecutionTrace;
 }
 
 const DEFAULT_PYODIDE_INDEX_URL = 'https://cdn.jsdelivr.net/pyodide/v0.27.5/full/';
@@ -113,7 +117,15 @@ export class BrowserPythonRunner implements PythonExecutorLike {
   }
 
   private sendRequest(
-    payload: { mode: 'warmup' | 'execute'; code?: string; testCases?: PythonTestCase[] },
+    payload: {
+      mode: 'warmup' | 'execute' | 'trace';
+      code?: string;
+      testCases?: PythonTestCase[];
+      stdin?: string;
+      setupCode?: string;
+      callExpr?: string;
+      maxSteps?: number;
+    },
   ): Promise<{
     timedOut: boolean;
     runtimeUnavailable?: boolean;
@@ -149,7 +161,7 @@ export class BrowserPythonRunner implements PythonExecutorLike {
 
         const reqId = this.nextId++;
         let settled = false;
-        let isRunningCode = this.workerReady && payload.mode === 'execute';
+        let isRunningCode = this.workerReady && payload.mode !== 'warmup';
         let timerId: number | null = null;
 
         const armTimer = (ms: number, phase: 'boot' | 'exec'): void => {
@@ -199,7 +211,7 @@ export class BrowserPythonRunner implements PythonExecutorLike {
           if (data.phase === 'ready') {
             this.workerReady = true;
             this.setState({ status: 'ready', error: null });
-            if (payload.mode === 'execute') {
+            if (payload.mode !== 'warmup') {
               isRunningCode = true;
               armTimer(this.execTimeoutMs, 'exec');
             }
@@ -322,6 +334,94 @@ export class BrowserPythonRunner implements PythonExecutorLike {
       durationMs: res.message.durationMs ?? 1,
       testResults: harness.testResults,
     };
+  }
+
+  public async trace(options: TraceRunOptions): Promise<ExecutionTrace> {
+    const maxSteps = options.maxSteps ?? DEFAULT_MAX_TRACE_STEPS;
+    const stdinLines = options.stdin
+      ? options.stdin.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n$/, '').split('\n')
+      : [];
+
+    if (!options.code.trim()) {
+      return {
+        ok: false,
+        language: 'python',
+        sourceCode: options.code,
+        setupCode: options.setupCode,
+        callExpr: options.callExpr,
+        stdinLines,
+        steps: [],
+        truncated: false,
+        maxSteps,
+        totalEventsSeen: 0,
+        error: 'Editor is empty — add Python code to visualize.',
+        durationMs: 0,
+      };
+    }
+
+    const res = await this.sendRequest({
+      mode: 'trace',
+      code: options.code,
+      stdin: options.stdin,
+      setupCode: options.setupCode,
+      callExpr: options.callExpr,
+      maxSteps,
+    });
+
+    if (res.timedOut) {
+      return {
+        ok: false,
+        language: 'python',
+        sourceCode: options.code,
+        setupCode: options.setupCode,
+        callExpr: options.callExpr,
+        stdinLines,
+        steps: [],
+        truncated: true,
+        maxSteps,
+        totalEventsSeen: 0,
+        timedOut: true,
+        error: res.error ?? `Tracing exceeded the ${this.execTimeoutMs} ms timeout.`,
+        durationMs: this.execTimeoutMs,
+      };
+    }
+
+    if (res.runtimeUnavailable) {
+      return {
+        ok: false,
+        language: 'python',
+        sourceCode: options.code,
+        setupCode: options.setupCode,
+        callExpr: options.callExpr,
+        stdinLines,
+        steps: [],
+        truncated: false,
+        maxSteps,
+        totalEventsSeen: 0,
+        runtimeUnavailable: true,
+        error: res.error ?? 'Python runtime is unavailable.',
+        durationMs: 0,
+      };
+    }
+
+    if (res.error || !res.message?.ok || !res.message.trace) {
+      return {
+        ok: false,
+        language: 'python',
+        sourceCode: options.code,
+        setupCode: options.setupCode,
+        callExpr: options.callExpr,
+        stdinLines,
+        steps: [],
+        truncated: false,
+        maxSteps,
+        totalEventsSeen: 0,
+        error: res.error ?? res.message?.error ?? 'Python trace execution failed.',
+        durationMs: res.message?.durationMs ?? 0,
+      };
+    }
+
+    return res.message.trace;
   }
 }
 

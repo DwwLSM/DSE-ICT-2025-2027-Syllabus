@@ -27,6 +27,7 @@ import {
   gradeMcq,
   gradeTraceTable,
 } from '../../../shared/graders.js';
+import type { ExecutionTrace, TraceRunOptions } from '../../../shared/executionTrace.js';
 import type {
   AdProviderType,
   AuthStateResponse,
@@ -461,6 +462,10 @@ export class StaticPlatformClient implements PlatformClient {
 
   public warmupPythonRuntime(): Promise<PythonRuntimeState> {
     return this.pythonRunner.warmup();
+  }
+
+  public tracePython(options: TraceRunOptions): Promise<ExecutionTrace> {
+    return this.pythonRunner.trace(options);
   }
 
   public async runPython(questionId: string, code: string): Promise<PythonRunResponse> {
